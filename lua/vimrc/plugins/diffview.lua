@@ -3,10 +3,55 @@ local utils = require("vimrc.utils")
 
 local diffview = {}
 
-function diffview.open_other_diff()
+local function get_diff_view()
   local view = diffview_lib.get_current_view()
   local DiffView = require("diffview.scene.views.diff.diff_view").DiffView
-  if not (view and view:instanceof(DiffView)) then
+  return view and view:instanceof(DiffView) and view or nil
+end
+
+function diffview.pick_file()
+  local view = get_diff_view()
+  if not view then
+    return
+  end
+
+  local entries = view.panel:ordered_file_list()
+  if #entries == 0 then
+    vim.notify("No files in this Diffview", vim.log.levels.INFO)
+    return
+  end
+
+  local candidates = {}
+  for i, entry in ipairs(entries) do
+    candidates[i] = ("%d\t%s  %s (%s)"):format(i, entry.status or " ", vim.fn.strtrans(entry.path), entry.kind)
+  end
+
+  require("fzf-lua").fzf_exec(candidates, {
+    prompt = "Diffview files> ",
+    previewer = false,
+    no_resume = true,
+    fzf_opts = {
+      ["--delimiter"] = "\\t",
+      ["--with-nth"] = "2..",
+      ["--no-multi"] = true,
+    },
+    actions = {
+      ["alt-g"] = false,
+      ["alt-v"] = false,
+      enter = function(selected)
+        local index = selected[1] and tonumber(selected[1]:match("^(%d+)\t"))
+        local entry = entries[index]
+        if entry and get_diff_view() == view then
+          view:set_file(entry, true, true)
+        end
+      end,
+    },
+  })
+end
+
+function diffview.open_other_diff()
+  local view = get_diff_view()
+  if not view then
     vim.cmd.Other()
     return
   end

@@ -202,10 +202,61 @@ press_other()
 vim.ui.select = select
 wait_for_diff(generated_deleted)
 
+local function pick_diff(label)
+  local picked = false
+  package.loaded["fzf-lua"] = {
+    fzf_exec = function(candidates, opts)
+      for _, candidate in ipairs(candidates) do
+        if candidate:sub(-#label) == label then
+          opts.actions.enter({ candidate })
+          picked = true
+          return
+        end
+      end
+    end,
+  }
+  vim.api.nvim_feedkeys(",of", "xt", false)
+  package.loaded["fzf-lua"] = nil
+  assert(picked, "Missing Diffview picker candidate: " .. label)
+end
+
+pick_diff(source .. " (working)")
+wait_for_diff(source)
+
+vim.api.nvim_set_current_win(view.panel.winid)
+pick_diff("D  " .. deleted_header .. " (working)")
+wait_for_diff(deleted_header)
+assert(not view.panel:is_focused(), "The picker did not focus the diff")
+
 vim.cmd.DiffviewClose()
 vim.cmd.edit(source)
 press_other()
 assert(vim.api.nvim_buf_get_name(0) == temp .. "/" .. test, "Ordinary :Other mapping did not open the test")
+
+write("solo.cpp", "staged")
+git("add", "--", "solo.cpp")
+write("solo.cpp", "unstaged")
+vim.cmd.DiffviewOpen()
+view = assert(lib.get_current_view())
+tab = vim.api.nvim_get_current_tabpage()
+wait_for_diff("solo.cpp")
+vim.api.nvim_set_current_win(view.panel.winid)
+pick_diff("solo.cpp (staged)")
+assert(
+  vim.wait(3000, function()
+    return view.panel.cur_file.kind == "staged"
+  end),
+  "Expected the staged diff for solo.cpp"
+)
+pick_diff("solo.cpp (working)")
+assert(
+  vim.wait(3000, function()
+    return view.panel.cur_file.kind == "working"
+  end),
+  "Expected the unstaged diff for solo.cpp"
+)
+assert(vim.api.nvim_get_current_tabpage() == tab, "The picker changed tabs")
+
 print(
-  "PASS: paired diffs from diff windows and file panel, deleted literal and wildcard alternates (including src/lib-*), missing diff, and ordinary :Other"
+  "PASS: Diffview paired-file jumps (including deleted wildcard targets) and file picker (including staged and unstaged entries)"
 )
