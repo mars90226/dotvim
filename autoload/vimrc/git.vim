@@ -9,6 +9,10 @@ function! vimrc#git#include_git_mappings(git_type, ...) abort
   let git_visual_shas_fn = git_module.'#visual_shas()'
   let git_all_visual_shas_fn = git_module.'#all_visual_shas()'
 
+  if a:git_type !~# '^diffview_'
+    nnoremap <silent><buffer> <Leader>rB <Cmd>Git rbmr<CR>
+  endif
+
   " Git built-in
   if has_sha
     execute 'nnoremap <silent><buffer> <Leader>gt :execute "Git show --pretty=medium --stat --summary ".'.git_sha_fn.'<CR>'

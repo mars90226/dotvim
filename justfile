@@ -12,6 +12,7 @@ test:
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-mason-install.XXXXXX)" timeout 10 nvim -u spec/mason_install_check.lua -i NONE -n --headless --noplugin
 	@MASON_INSTALL_CASE=takeover XDG_STATE_HOME="$(mktemp -d /tmp/nvim-mason-install.XXXXXX)" timeout 10 nvim -u spec/mason_install_check.lua -i NONE -n --headless --noplugin
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-which-key.XXXXXX)" timeout 10 nvim -u NONE -i NONE -n --headless -l spec/which_key_timeout_check.lua
+	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-git-review-base.XXXXXX)" timeout -k 2 10 nvim -u NONE -i NONE -n --headless -l spec/git_review_base_check.lua
 	@gitlab_test_home="$(mktemp -d /tmp/nvim-gitlab-browser.XXXXXX)" && \
 	  XDG_STATE_HOME="$gitlab_test_home/state" XDG_CACHE_HOME="$gitlab_test_home/cache" \
 	  timeout -k 2 10 nvim -u NONE -i NONE -n --headless -l spec/gitlab_browser_check.lua
