@@ -47,7 +47,8 @@ buffer.delete_hidden_scratch_buffers = function()
   end
 
   for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-    if buffer.is_scratch_buffer(bufnr) and not visible_buffers[bufnr] then
+    -- GitLab keeps the inactive Discussions or Notes buffer for the open panel.
+    if not visible_buffers[bufnr] and buffer.is_scratch_buffer(bufnr) and vim.bo[bufnr].filetype ~= "gitlab" then
       vim.api.nvim_buf_delete(bufnr, {})
     end
   end
