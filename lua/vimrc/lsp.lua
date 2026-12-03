@@ -119,11 +119,11 @@ lsp.servers = {
       vim.bo.omnifunc = [[v:lua.vim.lsp.omnifunc]]
       vim.bo.tagfunc = [[v:lua.vim.lsp.tagfunc]]
       vim.bo.formatexpr = [[v:lua.vim.lsp.formatexpr({})]]
-      -- NOTE: Enable 'signcolumn' on LSP attached buffer if it's not a "nofile" buffer to avoid diagnostics keeping toggling 'signcolumn'
-      -- TODO: This check seems only work when calling hover request after a while after the LSP is
-      -- initialized and ready to show hover.
+      -- Reserve space for diagnostic signs in windows showing the attached buffer.
       if vim.bo[bufnr].buftype ~= "nofile" then
-        vim.wo.signcolumn = "yes"
+        for _, winid in ipairs(vim.fn.win_findbuf(bufnr)) do
+          vim.wo[winid][0].signcolumn = "yes"
+        end
       end
 
       -- Setup commands
@@ -139,7 +139,6 @@ lsp.servers = {
         vim.cmd([[augroup END]])
       end
 
-      -- TODO: Fix the 'signcolumn' of not-current window to avoid window layout kept being changed
       -- TODO: Fix LSP attached to artificial buffers like fugitive buffers due to using `vim.lsp.enable`.
       -- The `vim.lsp.enable` is used in `LspStart`, `LspStop`, `LspRestart` commands defined in
       -- nvim-lspconfig.

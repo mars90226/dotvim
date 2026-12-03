@@ -9,6 +9,7 @@ test:
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-palette.XXXXXX)" timeout 10 nvim --headless -u NONE -i NONE -c 'luafile spec/command_palette_check.lua'
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-provider.XXXXXX)" timeout 30 nvim -u NONE -i NONE -n --headless -l spec/python_provider_check.lua
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-codesettings.XXXXXX)" timeout 30 nvim -u NONE -i NONE -n --headless -l spec/codesettings_check.lua
+	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-lsp-signcolumn.XXXXXX)" timeout 10 nvim -u NONE -i NONE -n --headless -l spec/lsp_signcolumn_check.lua
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-mason-install.XXXXXX)" timeout 10 nvim -u spec/mason_install_check.lua -i NONE -n --headless --noplugin
 	@MASON_INSTALL_CASE=takeover XDG_STATE_HOME="$(mktemp -d /tmp/nvim-mason-install.XXXXXX)" timeout 10 nvim -u spec/mason_install_check.lua -i NONE -n --headless --noplugin
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-which-key.XXXXXX)" timeout 10 nvim -u NONE -i NONE -n --headless -l spec/which_key_timeout_check.lua
