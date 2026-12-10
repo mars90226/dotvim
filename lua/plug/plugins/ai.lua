@@ -687,6 +687,7 @@ line=11-15: Deep nesting reduces readability; consider refactoring.
           omp = { cmd = { "omp" }, url = "https://github.com/can1357/oh-my-pi" },
         },
         context = {
+          review_scope = require("vimrc.plugins.sidekick").review_scope,
           git_branch = function(ctx)
             return require("vimrc.plugins.sidekick").current_git_branch(ctx)
           end,

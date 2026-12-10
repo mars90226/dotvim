@@ -2,7 +2,8 @@ local sidekick = {}
 
 local review_unique_instructions = [[請用繁體中文回答，忽略 agent plan。
 
-請先用 `glab mr view --comments`（不指定編號，使用目前 branch 對應的 MR）讀取討論。
+請先確認目前的 HEAD 等於指定的 head SHA，再用 `glab mr view --comments`（不指定編號，使用目前 branch 對應的 MR）讀取討論。若 HEAD 已變更，請先回報並跟我確認 MR 編號。
+若本對話已 review 過同一個 MR，請接續該 MR 的審查脈絡，以本輪固定範圍為準。
 若 MR 討論或本對話中有本次指定範圍內的既有 review 意見，逐項依目前程式與 MR 討論重新確認：
 - 已修正或 MR 明確決定不修：排除。
 - 仍成立、尚未修正且未決定不修：保留在本次報告，標示「既有未解決」。
@@ -19,10 +20,10 @@ local review_unique_instructions = [[請用繁體中文回答，忽略 agent pla
 sidekick.prompts = {
   git_branch = "{git_branch}",
   git_branch_selected = "{git_branch_selected}",
-  review_from_base = "/review review base `tmp-review-base`, 請用繁體中文回答",
-  review_unique = "/review review `tmp-review-base..@`。\n\n" .. review_unique_instructions,
+  review_from_base = "/review {review_scope}\n請用繁體中文回答",
+  review_unique = "/review {review_scope}\n\n" .. review_unique_instructions,
   review_unique_instructions = review_unique_instructions,
-  rebase_from_base = "OK，沒有更多 review 意見了，我們可以 rebase 了，請將 `tmp-review-base..@` 的 commit 重新 rebase",
+  rebase_from_base = "請重新 rebase 指定範圍內的 commit。\n{review_scope}\n執行前請確認目前的 HEAD 仍等於範圍的 head SHA。",
   chinese = "請用繁體中文回答",
 }
 
@@ -40,6 +41,18 @@ local function git(cwd, args)
     return nil
   end
   return vim.trim(result.stdout)
+end
+
+sidekick.review_scope = function(ctx)
+  local revisions = git(ctx.cwd, { "rev-parse", "refs/worktree/review-base^{commit}", "HEAD^{commit}" })
+  if not revisions then
+    return false
+  end
+  local base, head = revisions:match("^([0-9a-f]+)\n([0-9a-f]+)$")
+  if not base then
+    return false
+  end
+  return ("`worktree/review-base..@`。本輪以固定範圍 `%s..%s` 為準。"):format(base, head)
 end
 
 sidekick.current_git_branch = function(ctx)
