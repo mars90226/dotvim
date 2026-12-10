@@ -242,11 +242,28 @@ my_fzf_lua.setup_mapping = function()
       my_fzf_lua.wrap_opts({ rg_opts = vim.fn.input("Grep options: "), search = utils.get_visual_selection() })
     )
   end, { desc = "Grep current buffer with visual selection" })
+  local function prompt_grep_opts()
+    local rg_opts = vim.fn.input("Grep options: ")
+    local last_arg_start, last_arg = rg_opts:match("()(%S+)%s*$")
+    -- fzf-lua inserts flags before a standalone -e or --. Keep the search pattern after it.
+    -- Known limits of checking the raw suffix:
+    -- A trailing --regexp or -.e used as a glob value can be rewritten. Use --glob=VALUE.
+    -- A quoted or expanded pattern flag, or another cluster like -ie, can consume the appended -e.
+    -- When options already supply a pattern, the appended -e makes the prompt a second pattern.
+    if last_arg == "--regexp" then
+      rg_opts = rg_opts:sub(1, last_arg_start - 1) .. "-e"
+    elseif last_arg == "-.e" then
+      rg_opts = rg_opts:sub(1, last_arg_start - 1) .. "-. -e"
+    elseif last_arg ~= "-e" and last_arg ~= "--" then
+      rg_opts = rg_opts .. " -e"
+    end
+    return my_fzf_lua.wrap_opts({ rg_opts = rg_opts })
+  end
   vim.keymap.set("n", fzf_lua_prefix .. "4", function()
-    fzf_lua.grep(my_fzf_lua.wrap_opts({ rg_opts = vim.fn.input("Grep options: ") }))
+    fzf_lua.grep(prompt_grep_opts())
   end, { desc = "Grep with options" })
   vim.keymap.set("x", fzf_lua_prefix .. "4", function()
-    fzf_lua.grep_visual(my_fzf_lua.wrap_opts({ rg_opts = vim.fn.input("Grep options: ") }))
+    fzf_lua.grep_visual(prompt_grep_opts())
   end, { desc = "Grep with options with visual selection" })
   vim.keymap.set("n", fzf_lua_prefix .. "5", function()
     fzf_lua.grep(my_fzf_lua.wrap_opts({ cwd = vim.fn.expand("%:h") }))
