@@ -32,6 +32,10 @@
     "prefix": "gmr",
     "body": ["Gemini review: $0"]
   },
+  "人工 review LGTM，等 AI review": {
+    "prefix": "hrl",
+    "body": ["人工 review LGTM，等 AI review$0"]
+  },
   "Astra 評估方向": {
     "prefix": "ae",
     "body": ["Astra 評估方向: $0"]
