@@ -77,6 +77,7 @@ local git = {
       },
     },
     config = function()
+      require("vimrc.plugins.gv").setup_review_base_label()
       vim.cmd([[command! -bang -nargs=* GVA GV<bang> --all <args>]])
 
       -- GV with company filter

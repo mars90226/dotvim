@@ -1,0 +1,167 @@
+local gv = {}
+local namespace = vim.api.nvim_create_namespace("vimrc_gv_review_base")
+local custom_indicators
+
+local options_with_text = {
+  ["-S"] = true,
+  ["-G"] = true,
+  ["-O"] = true,
+  ["--grep"] = true,
+  ["--grep-reflog"] = true,
+  ["--author"] = true,
+  ["--committer"] = true,
+}
+
+local function has_custom_indicators(args)
+  local skip_value = false
+  for _, arg in ipairs(vim.fn["gv#shellwords"](args)) do
+    if arg == "--" then
+      break -- GV splits at the first standalone -- before calling Git.
+    end
+    if skip_value then
+      skip_value = false
+    elseif
+      vim.list_contains(
+        { "--output-indicator-old", "--output-indicator-new", "--output-indicator-context" },
+        arg:match("^[^=]+")
+      )
+    then
+      return true
+    else
+      skip_value = options_with_text[arg]
+    end
+  end
+  return false
+end
+
+function gv.run_with_args(handler, bang, count, first, last, args)
+  local previous = custom_indicators
+  custom_indicators = has_custom_indicators(args)
+  local ok, err = pcall(vim.fn[handler], bang, count, first, last, args)
+  custom_indicators = previous
+  if not ok then
+    error(err)
+  end
+end
+
+function gv.setup_review_base_label()
+  local command = vim.api.nvim_get_commands({}).GV
+  if not command or command.definition ~= "call s:gv(<bang>0, <count>, <line1>, <line2>, <q-args>)" then
+    return
+  end
+  -- GV has no log-argument hook. Keep its handler, range and completion, and
+  -- retain the original argument boundaries while its FileType hook runs.
+  local handler = ("<SNR>%d_gv"):format(command.script_id)
+  vim.cmd(
+    "command! -bang -nargs=* -range=0 -complete=customlist,fugitive#CompleteObject GV"
+      .. " call v:lua.require'vimrc.plugins.gv'.run_with_args('"
+      .. handler
+      .. "', <bang>0, <count>, <line1>, <line2>, <q-args>)"
+  )
+end
+
+local function has_review_base_ref(decorations)
+  local refs = vim.split(decorations:match("^ %((.*)%)$") or "", ", ", { plain = true })
+  return vim.tbl_contains(refs, "refs/worktree/review-base") or vim.tbl_contains(refs, "worktree/review-base")
+end
+
+local function hunk_line_cost(line, column, parents)
+  if line:sub(column, column) == "\\" then
+    return 0 -- Git's no-newline note does not consume a line from either file.
+  end
+  if parents == 1 and #line == column - 1 then
+    return 2 -- diff.suppressBlankEmpty omits the prefix for a blank context line.
+  end
+  local prefix = line:sub(column, column + parents - 1)
+  if #prefix ~= parents or not prefix:match("^[ +%-]+$") then
+    return
+  end
+  local _, removed = prefix:gsub("%-", "")
+  local _, unchanged = prefix:gsub(" ", "")
+  -- A removal consumes only the marked parent lines. Other lines also consume a result line.
+  return removed > 0 and removed or unchanged + 1
+end
+
+local function header_decorations(line, base, suffixes)
+  local graph, sha, rest = line:match("^(.-)%d%d%d%d%-%d%d%-%d%d%s+([0-9a-f]+)(.*)$")
+  if not sha or base:sub(1, #sha) ~= sha or (graph ~= "" and not graph:match("^[ |/\\_]*[*<>o=][ |/\\_.%-]* $")) then
+    return
+  end
+  for _, suffix in ipairs(suffixes) do
+    if rest:sub(-#suffix) == suffix then
+      local decorations = rest:sub(1, -#suffix - 1)
+      if decorations == "" or decorations:match("^ %(.*%)$") then
+        return decorations
+      end
+    end
+  end
+end
+
+function gv.show_review_base()
+  local buf = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+  -- Custom indicators can reuse standard markers, making the displayed hunk ambiguous.
+  if custom_indicators then
+    return
+  end
+  local git_dir = vim.fn.FugitiveGitDir()
+  if git_dir == "" then
+    return
+  end
+
+  local args = {
+    "git",
+    "--git-dir",
+    git_dir,
+    "show",
+    "--no-patch",
+    "--no-notes",
+    "--no-show-signature",
+    "--format=%H%n%s%n%s (%an)",
+    "refs/worktree/review-base",
+  }
+  local result = vim.system(args, { text = true }):wait()
+  if result.code ~= 0 then
+    return
+  end
+  local base, subject, summary = vim.trim(result.stdout):match("^([0-9a-f]+)\n([^\n]*)\n(.+)$")
+  if not base then
+    return
+  end
+
+  -- Recognize the default header and a custom header that keeps the subject but omits the author.
+  local suffixes = { " " .. summary, " " .. subject }
+  local column, parents, remaining = 1, 1, 0
+  for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    if remaining > 0 then
+      local cost = hunk_line_cost(line, column, parents)
+      if not cost or cost > remaining then
+        return -- An unknown diff format cannot safely establish the next commit boundary.
+      end
+      remaining = remaining - cost
+    else
+      local graph, marker, ranges = line:match("^([ |/\\_.%-]*)(@@+) ([^@]+) %2")
+      if marker then
+        if custom_indicators == nil then
+          return -- Without the original arguments, the hunk indicators are unknown.
+        end
+        column, parents = #graph + 1, #marker - 1
+        for count in ranges:gmatch("[+-]%d+(,?%d*)") do
+          remaining = remaining + (tonumber(count:sub(2)) or 1)
+        end
+      else
+        local decorations = header_decorations(line, base, suffixes)
+        if decorations then
+          if not has_review_base_ref(decorations) then
+            vim.api.nvim_buf_set_extmark(buf, namespace, row - 1, 0, {
+              virt_text = { { " (worktree/review-base)", "Special" } },
+            })
+          end
+          return
+        end
+      end
+    end
+  end
+end
+
+return gv
