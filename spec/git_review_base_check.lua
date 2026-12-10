@@ -14,6 +14,7 @@ vim.cmd("filetype plugin on")
 vim.cmd.runtime("plugin/fugitive.vim")
 vim.cmd.runtime("plugin/flog.vim")
 vim.cmd.runtime("plugin/gv.vim")
+require("vimrc.plugins.gv").setup_review_base_label()
 vim.cmd.runtime("plugin/diffview.lua")
 
 local system = vim.system
@@ -110,7 +111,7 @@ local sidekick_cli = require("sidekick.config").cli
 sidekick_cli.context = sidekick_spec.opts.cli.context
 sidekick_cli.prompts = sidekick_spec.opts.cli.prompts
 
-local linked = repo .. "-linked {source}"
+local linked = repo .. "-linked source"
 git("worktree", "add", "-q", "--detach", linked, head)
 local function linked_git(...)
   return git("-C", linked, ...)
@@ -170,4 +171,107 @@ for name, prompt in pairs(pinned) do
 end
 vim.api.nvim_feedkeys("u", "xt", false)
 assert_flog_label(head)
-print("PASS: Review mappings, Flog review base label, DiffviewReview range and Sidekick prompts")
+local function open_gv(cwd, args)
+  vim.cmd.tabedit(vim.fn.fnameescape(cwd .. "/README"))
+  vim.cmd.lcd(vim.fn.fnameescape(cwd))
+  vim.cmd("GV" .. (args or ""))
+  assert(vim.bo.filetype == "GV")
+  return vim.api.nvim_get_current_buf()
+end
+
+local gv_ns = assert(vim.api.nvim_get_namespaces().vimrc_gv_review_base)
+local function gv_marks()
+  return vim.api.nvim_buf_get_extmarks(0, gv_ns, 0, -1, { details = true })
+end
+local function assert_gv_label(commit)
+  local marks = gv_marks()
+  assert(#marks == 1 and marks[1][4].virt_text[1][1] == " (worktree/review-base)", "GV must mark one review base")
+  local row = marks[1][2]
+  local line = vim.api.nvim_buf_get_lines(0, row, row + 1, false)[1]
+  local short = vim.fn["gv#sha"](line)
+  assert(short ~= "" and commit:sub(1, #short) == short, "GV must label the worktree's base commit")
+  return line
+end
+
+open_gv(repo)
+assert_gv_label(head)
+linked_git("update-ref", review_base, base)
+local gv_buf = open_gv(linked)
+local line = assert_gv_label(base)
+assert(line:find("refs/custom/visible", 1, true), "GV must preserve custom Git decorations")
+assert(not line:find("review-fixture-hidden", 1, true), "GV must preserve Git decoration exclusions")
+
+linked_git("update-ref", review_base, next_head)
+assert(open_gv(linked) == gv_buf, "Expected GV to reuse the linked worktree buffer")
+assert_gv_label(next_head)
+
+open_gv(linked, " --name-status --abbrev=12")
+assert_gv_label(next_head)
+linked_git("update-ref", review_base, base)
+open_gv(linked, " --max-count=1")
+assert(#gv_marks() == 0, "GV must omit the label when the base is filtered out")
+
+linked_git("update-ref", review_base, next_head)
+git("config", "--fixed-value", "--unset-all", "log.excludeDecoration", review_base)
+open_gv(linked, " --decorate=full")
+assert(#gv_marks() == 0, "GV must not duplicate a native review base decoration")
+assert(vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]:find("worktree/review-base", 1, true))
+
+git("config", "--add", "log.excludeDecoration", review_base)
+linked_git("commit", "-qm", "(worktree/review-base) label-like subject", "--allow-empty")
+local guard_text = " --output-indicator-new=*"
+local guard_path = "--output-indicator-fixture"
+vim.fn.writefile({ guard_text }, linked .. "/" .. guard_path)
+linked_git("add", "--", guard_path)
+linked_git("commit", "--amend", "--no-edit")
+local misleading_base = linked_git("rev-parse", "HEAD")
+linked_git("update-ref", review_base, misleading_base)
+-- Include a patch line identical to the undecorated base header.
+local patch_text = linked_git("show", "-s", "--date=short", "--format=%cd %h %s (%an)", misleading_base)
+vim.fn.writefile({ patch_text, " " .. patch_text, "", "* " .. patch_text }, linked .. "/README", "a")
+linked_git("commit", "-qam", "patch containing the base date and SHA")
+vim.fn.writefile({ "edit next to the quoted graph row" }, linked .. "/README", "a")
+linked_git("commit", "-qam", "leave the quoted row in diff context")
+
+open_gv(linked, " --patch")
+assert(assert_gv_label(misleading_base):find("label-like subject", 1, true), "GV must label the commit header")
+local patch_row = vim.fn.search("\\V+" .. patch_text, "nw")
+assert(patch_row > 0 and gv_marks()[1][2] + 1 ~= patch_row, "GV must skip the lookalike patch line")
+local context_row = vim.fn.search("\\V|  * " .. patch_text, "nw")
+assert(context_row > 0 and gv_marks()[1][2] + 1 ~= context_row, "GV must skip lookalike diff context")
+
+git("config", "diff.suppressBlankEmpty", "true")
+open_gv(linked, " --patch")
+assert(assert_gv_label(misleading_base):find("label-like subject", 1, true), "GV must keep blank context in the hunk")
+context_row = vim.fn.search("\\V|  * " .. patch_text, "nw")
+assert(context_row > 0 and gv_marks()[1][2] + 1 ~= context_row, "GV must skip lookalikes after suppressed blank lines")
+
+open_gv(linked, " -- " .. guard_path)
+assert_gv_label(misleading_base)
+open_gv(linked, " --patch -S '" .. guard_text .. "' -- " .. guard_path)
+assert_gv_label(misleading_base)
+open_gv(linked, [[ --patch -S '--output-indicator-new=*' -- --output-indicator-fixture]])
+assert_gv_label(misleading_base)
+
+for _, indicator in ipairs({ "context", "new" }) do
+  open_gv(linked, " --patch --output-indicator-" .. indicator .. "=*")
+  assert(vim.fn.search("\\V| * " .. patch_text, "nw") > 0, "GV fixture must show the custom indicator lookalike")
+  assert(#gv_marks() == 0, "GV must avoid guessing when diff output indicators are customized")
+end
+open_gv(linked, " --patch --word-diff=porcelain")
+assert(
+  vim.tbl_contains(vim.api.nvim_buf_get_lines(0, 0, -1, false), "~"),
+  "GV fixture must show a porcelain line break"
+)
+assert(#gv_marks() == 0, "GV must stop annotation if an active hunk uses an unrecognized format")
+
+open_gv(linked, [[ '--format=%cd %h%d %s']])
+assert(assert_gv_label(misleading_base):find("label-like subject", 1, true), "GV must support a subject-only format")
+
+vim.cmd.tabedit(vim.fn.fnameescape(linked .. "/README"))
+vim.cmd.lcd(vim.fn.fnameescape(linked))
+vim.cmd("Flog -patch")
+assert_flog_label(misleading_base)
+assert(vim.fn.search("\\V+" .. patch_text, "nw") > 0, "Flog fixture must show the misleading patch line")
+
+print("PASS: Review mappings, Flog and GV review base labels, DiffviewReview range and Sidekick prompts")
