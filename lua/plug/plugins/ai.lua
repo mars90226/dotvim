@@ -723,6 +723,11 @@ line=11-15: Deep nesting reduces readability; consider refactoring.
         desc = "Sidekick Detach a CLI Session",
       },
       {
+        "<Space><Space>Q",
+        "<Cmd>QuitWithAttachedAgents<CR>",
+        desc = "Quit Neovim with Attached Sidekick Agents",
+      },
+      {
         "<Leader>at",
         function() require("sidekick.cli").send({ msg = "{this}" }) end,
         mode = { "x", "n" },
@@ -878,6 +883,9 @@ line=11-15: Deep nesting reduces readability; consider refactoring.
       vim.api.nvim_create_user_command("SidekickNewTool", function(args)
         require("vimrc.plugins.sidekick").create_new_tools(unpack(args.fargs))
       end, { nargs = '+' })
+      vim.api.nvim_create_user_command("QuitWithAttachedAgents", function()
+        require("vimrc.plugins.sidekick").quit_with_attached_agents()
+      end, { desc = "Exit attached Sidekick agents, then quit Neovim" })
     end,
   },
 }
