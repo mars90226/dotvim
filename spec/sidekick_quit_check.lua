@@ -22,6 +22,61 @@ for _, plugin in ipairs(require("plug.plugins.ai")) do
 end
 assert(vim.fn.exists(":QuitWithAttachedAgents") == 2)
 
+if vim.uv.os_uname().sysname == "Linux" then
+  local proc = require("vimrc.proc")
+  local stat, missing = proc.read_stat(vim.fn.getpid())
+  assert(stat and not missing)
+  assert(stat.state:match("^%a$"))
+  assert(type(stat.foreground_group) == "number")
+  assert(stat.start_time:match("^%d+$"))
+
+  local absent, pid_missing = proc.read_stat(2147483647)
+  assert(absent == nil and pid_missing)
+end
+
+local sidekick = require("vimrc.plugins.sidekick")
+local picker_send = require("vimrc.plugins.snacks").opts.picker.actions.sidekick_send
+local sent_message, sent_picker
+package.loaded["sidekick.cli"] = {
+  send = function(opts)
+    sent_message = opts.msg
+  end,
+}
+package.loaded["sidekick.cli.picker.snacks"] = {
+  send = function(picker)
+    sent_picker = picker
+  end,
+}
+local function picker(source, item)
+  return {
+    opts = { source = source },
+    selected = function()
+      return { item }
+    end,
+    close = function(self)
+      self.closed = true
+    end,
+  }
+end
+
+local branch_picker = picker("git_branches", { branch = "topic", commit = "abc123" })
+picker_send(branch_picker)
+assert(branch_picker.closed and sent_message == "topic" and sidekick.get_selected_git_branch() == "topic")
+
+local detached_picker = picker("git_branches", { commit = "def456" })
+picker_send(detached_picker)
+assert(detached_picker.closed and sent_message == "def456" and sidekick.get_selected_git_branch() == "def456")
+
+local log_picker = picker("git_log", { commit = "789abc", text = "789abc sample commit" })
+picker_send(log_picker)
+assert(log_picker.closed and sent_message == "789abc" and sent_picker == nil, "Git log must send the commit SHA")
+assert(sidekick.get_selected_git_branch() == "789abc")
+
+local files_picker = picker("files", { file = "README.md", text = "README.md" })
+picker_send(files_picker)
+assert(sent_picker == files_picker and not files_picker.closed, "Files must use Sidekick's file picker action")
+assert(sent_message == "789abc" and sidekick.get_selected_git_branch() == "789abc")
+
 local notices = {}
 vim.notify = function(message, level, opts)
   notices[#notices + 1] = { message = message, level = level, id = opts.id }
@@ -95,6 +150,21 @@ assert(warning.message == "Exit unconfirmed: claude (busy)")
 assert(vim.fn.jobwait({ busy.job }, 0)[1] == -1)
 vim.api.nvim_chan_send(busy.job, "\004")
 assert(vim.fn.jobwait({ busy.job }, 1000)[1] ~= -1)
+
+local original = hidden_terminal("read -r line", "codex")
+local newcomer = hidden_terminal("read -r line", "claude")
+attached = { original = original }
+vim.api.nvim_chan_send = function(job, bytes)
+  assert(job == original.job, "Sent Ctrl+D to a newly attached agent")
+  attached.newcomer = newcomer
+  return chan_send(job, bytes)
+end
+vim.cmd("QuitWithAttachedAgents")
+vim.api.nvim_chan_send = chan_send
+assert(quit_calls == 1 and notices[#notices].message == "Newly attached: newcomer")
+assert(vim.fn.jobwait({ newcomer.job }, 0)[1] == -1)
+vim.api.nvim_chan_send(newcomer.job, "\004")
+assert(vim.fn.jobwait({ newcomer.job }, 1000)[1] ~= -1)
 
 attached = {}
 local prior_notices = #notices
