@@ -31,8 +31,11 @@
   affected trigger or command when practical and state what was actually loaded.
 - Terminal key delivery, clipboard integration, focus events, and visual behavior
   need interactive verification. Distinguish this from headless checks.
-- When running Neovim checks, use a temporary `XDG_STATE_HOME` to isolate logs and
-  state; this does not isolate plugin data, downloads, or all startup side effects.
+- When running Neovim checks, set `XDG_STATE_HOME` to a writable temporary
+  directory so logs and state stay out of the checkout. For headless checks in a
+  sandbox, including one-off commands, also set `XDG_RUNTIME_DIR` to a writable
+  temporary directory for the RPC socket. Plugin data and downloads can still
+  use shared directories.
 - Run `git diff --check` before finishing; for staged changes also run
   `git diff --cached --check`.
 
