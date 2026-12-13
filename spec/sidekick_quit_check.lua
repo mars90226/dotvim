@@ -67,15 +67,33 @@ local detached_picker = picker("git_branches", { commit = "def456" })
 picker_send(detached_picker)
 assert(detached_picker.closed and sent_message == "def456" and sidekick.get_selected_git_branch() == "def456")
 
-local log_picker = picker("git_log", { commit = "789abc", text = "789abc sample commit" })
-picker_send(log_picker)
-assert(log_picker.closed and sent_message == "789abc" and sent_picker == nil, "Git log must send the commit SHA")
-assert(sidekick.get_selected_git_branch() == "789abc")
+local stash_picker = picker("git_stash", { stash = "stash@{0}", branch = "stash-topic", commit = "789abc" })
+picker_send(stash_picker)
+assert(stash_picker.closed and sent_message == "stash-topic" and sent_picker == nil, "Git stash must send the branch")
+assert(sidekick.get_selected_git_branch() == "stash-topic")
 
-local files_picker = picker("files", { file = "README.md", text = "README.md" })
-picker_send(files_picker)
-assert(sent_picker == files_picker and not files_picker.closed, "Files must use Sidekick's file picker action")
-assert(sent_message == "789abc" and sidekick.get_selected_git_branch() == "789abc")
+local log_items = {
+  git_log = { commit = "abc123", text = "abc123 sample commit" },
+  git_log_file = { commit = "def456", file = "README.md", text = "def456 sample commit" },
+  git_log_line = { commit = "789abc", file = "README.md", pos = { 1, 0 }, text = "789abc sample commit" },
+}
+for source, item in pairs(log_items) do
+  local log_picker = picker(source, item)
+  picker_send(log_picker)
+  assert(
+    log_picker.closed and sent_message == item.commit and sent_picker == nil,
+    source .. " must send the commit SHA"
+  )
+  assert(sidekick.get_selected_git_branch() == item.commit)
+end
+
+local selected_ref = sidekick.get_selected_git_branch()
+for _, source in ipairs({ "files", "git_files", "git_grep", "git_status", "git_diff" }) do
+  local files_picker = picker(source, { file = "README.md", text = "README.md" })
+  picker_send(files_picker)
+  assert(sent_picker == files_picker and not files_picker.closed, source .. " must use Sidekick's file picker action")
+  assert(sent_message == selected_ref and sidekick.get_selected_git_branch() == selected_ref)
+end
 
 local notices = {}
 vim.notify = function(message, level, opts)
