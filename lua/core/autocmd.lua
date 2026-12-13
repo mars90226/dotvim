@@ -1,72 +1,67 @@
-local autocmd = {}
+local augroup = vim.api.nvim_create_augroup
+local autocmd = vim.api.nvim_create_autocmd
 
-autocmd.setup = function()
-  -- TODO: Check mini.basics autocommands
+local M = {}
 
-  -- Input Method autocmd
-  local input_method_augroup_id = vim.api.nvim_create_augroup("input_method_settings", {})
-  vim.api.nvim_create_autocmd({ "InsertEnter" }, {
-    group = input_method_augroup_id,
-    pattern = "*",
-    callback = function()
-      vim.bo.iminsert = 1
-    end,
-  })
-  vim.api.nvim_create_autocmd({ "InsertLeave" }, {
-    group = input_method_augroup_id,
-    pattern = "*",
-    callback = function()
-      vim.bo.iminsert = 0
-    end,
-  })
-
-  -- Command-line window settings
-  local cmdline_window_augroup_id = vim.api.nvim_create_augroup("cmdline_window_settings", {})
-  vim.api.nvim_create_autocmd({ "CmdwinEnter" }, {
-    group = cmdline_window_augroup_id,
-    pattern = "*",
-    callback = function()
-      require("vimrc.cmdwin").setup()
-    end,
-  })
-
-  -- Highlight yank
-  local highlight_yank_augroup_id = vim.api.nvim_create_augroup("highlight_yank", {})
-  vim.api.nvim_create_autocmd({ "TextYankPost" }, {
-    group = highlight_yank_augroup_id,
-    pattern = "*",
-    callback = function()
-      vim.highlight.on_yank({ timeout = 200 })
-    end,
-  })
-
-  -- Secret project local settings
-  if vim.fn.exists("*VimSecretProjectLocalSettings") ~= 0 then
-    vim.fn["VimSecretProjectLocalSettings"]()
-  end
-
-  -- Machine-local project local settings
-  if vim.fn.exists("*VimLocalProjectLocalSettings") ~= 0 then
-    vim.fn["VimLocalProjectLocalSettings"]()
-  end
-
-  -- Disable 'cursorline' on diff mode
-  -- NOTE: 'cursorline' cause redraw when cursor is on fold text and is very slow on large fold
-  -- text. Because large fold text frequently appears in diff mode, disable 'cursorline' in diff
-  -- mode.
-  local default_cursorline = vim.opt.cursorline
-  local disable_cursorline_on_diff_augroup_id = vim.api.nvim_create_augroup("disable_cursorline_on_diff_augroup_id", {})
-  vim.api.nvim_create_autocmd({ "OptionSet" }, {
-    group = disable_cursorline_on_diff_augroup_id,
-    pattern = "diff",
-    callback = function()
-      if vim.api.nvim_get_option_value("diff", {}) then
-        vim.opt.cursorline = false
-      else
-        vim.opt.cursorline = default_cursorline
-      end
+local function setup_input_method()
+  autocmd({ "InsertEnter", "InsertLeave" }, {
+    group = augroup("input_method_settings", {}),
+    desc = "Toggle language mappings on InsertEnter and InsertLeave",
+    callback = function(ev)
+      vim.bo.iminsert = ev.event == "InsertEnter" and 1 or 0
     end,
   })
 end
 
-return autocmd
+local function setup_cmdline_window()
+  autocmd("CmdwinEnter", {
+    group = augroup("cmdline_window_settings", {}),
+    desc = "Configure command-line window mappings and surrounds",
+    callback = function()
+      require("vimrc.cmdwin").setup()
+    end,
+  })
+end
+
+local function setup_yank_highlight()
+  autocmd("TextYankPost", {
+    group = augroup("highlight_yank", {}),
+    desc = "Briefly highlight yanked text",
+    callback = function()
+      vim.highlight.on_yank({ timeout = 200 })
+    end,
+  })
+end
+
+local function setup_project_settings()
+  if vim.fn.exists("*VimSecretProjectLocalSettings") ~= 0 then
+    vim.fn.VimSecretProjectLocalSettings()
+  end
+
+  if vim.fn.exists("*VimLocalProjectLocalSettings") ~= 0 then
+    vim.fn.VimLocalProjectLocalSettings()
+  end
+end
+
+local function setup_diff_cursorline()
+  -- Redrawing cursorline on large folds is expensive in diff mode.
+  local default_cursorline = vim.opt.cursorline:get()
+  autocmd("OptionSet", {
+    group = augroup("disable_cursorline_on_diff_augroup_id", {}),
+    pattern = "diff",
+    desc = "Disable cursorline in diff mode and restore the project default on exit",
+    callback = function()
+      vim.opt.cursorline = not vim.wo.diff and default_cursorline
+    end,
+  })
+end
+
+M.setup = function()
+  setup_input_method()
+  setup_cmdline_window()
+  setup_yank_highlight()
+  setup_project_settings()
+  setup_diff_cursorline()
+end
+
+return M
