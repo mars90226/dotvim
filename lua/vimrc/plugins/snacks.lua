@@ -2,6 +2,14 @@ local utils = require("vimrc.utils")
 
 local my_snacks = {}
 
+local sidekick_git_ref_sources = {
+  git_branches = true,
+  git_log = true,
+  git_log_file = true,
+  git_log_line = true,
+  git_stash = true,
+}
+
 ---@type snacks.Config
 my_snacks.opts = {
   bigfile = { enabled = true },
@@ -41,10 +49,8 @@ my_snacks.opts = {
     ui_select = true, -- replace `vim.ui.select` with the snacks picker
     actions = {
       sidekick_send = function(picker)
-        local sidekick = require("vimrc.plugins.sidekick")
-        local item = picker:selected({ fallback = true })[1]
-        if sidekick.git_branch_from_snacks_item(item) then
-          return sidekick.send_git_branch_from_picker(picker)
+        if sidekick_git_ref_sources[picker.opts.source] then
+          return require("vimrc.plugins.sidekick").send_git_branch_from_picker(picker)
         end
         return require("sidekick.cli.picker.snacks").send(picker)
       end,
