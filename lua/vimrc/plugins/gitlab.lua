@@ -36,6 +36,7 @@ my_gitlab.setup_config = function()
 
   gitlab.setup({
     debug = { go_request = false, go_response = false },
+    popup = { temp_registers = { "g" } },
   })
 end
 
