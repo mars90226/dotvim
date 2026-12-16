@@ -1,0 +1,213 @@
+local async = require("diffview.async")
+local diffview_lib = require("diffview.lib")
+local File = require("diffview.vcs.file").File
+local RevType = require("diffview.vcs.rev").RevType
+
+local grep = {}
+
+---@class DiffviewSearchHit
+---@field entry FileEntry
+---@field side "a"|"b"
+---@field row integer
+---@field text string
+
+---@alias DiffviewModifiedBuffers table<integer|string, boolean>
+
+---@return DiffviewModifiedBuffers
+local function get_modified_buffers()
+  local modified = {}
+  for _, buf in ipairs(vim.fn.getbufinfo({ bufmodified = 1 })) do
+    modified[buf.bufnr] = true
+    modified[buf.name] = true
+  end
+  return modified
+end
+
+---@param file vcs.File
+---@param modified DiffviewModifiedBuffers
+local function is_modified(file, modified)
+  if modified[file.bufnr] then
+    return true
+  end
+  if file.rev.type == RevType.STAGE and file.rev.stage == 0 then
+    -- Working and staged entries share an index buffer even before both files open.
+    return modified[vim.tbl_get(File.index_bufmap, file.adapter.ctx.toplevel, file.path)]
+  end
+  return file.rev.type == RevType.LOCAL and modified[file.absolute_path]
+end
+
+---@param file vcs.File
+local function buffer_text(file)
+  if file.nulled then
+    return ""
+  end
+  local buf = async.await(file:create_buffer())
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  if #lines == 1 and lines[1] == "" and vim.api.nvim_buf_get_offset(buf, 1) == 0 then
+    return ""
+  end
+  return table.concat(lines, "\n") .. (vim.bo[buf].endofline and "\n" or "")
+end
+
+---@param entry FileEntry
+---@param modified DiffviewModifiedBuffers
+---@return string? patch An empty patch still overrides the on-disk diff.
+local function get_buffer_diff(entry, modified)
+  if not next(modified) then
+    return
+  end
+  local left = entry.layout:get_file_for("a")
+  local right = entry.layout:get_file_for("b")
+  if left and right and (is_modified(left, modified) or is_modified(right, modified)) then
+    return vim.text.diff(buffer_text(left), buffer_text(right), { ctxlen = 0 }) --[[@as string]]
+  end
+end
+
+---@class DiffviewGitGroup
+---@field representative FileEntry
+---@field entries_by_path table<string, FileEntry>
+
+---@param entries FileEntry[]
+---@return DiffviewGitGroup[]
+local function group_git_entries(entries)
+  local groups, tracked = {}, {}
+  for _, entry in ipairs(entries) do
+    -- Tracked files share one command per comparison. Untracked files need individual --no-index calls.
+    local untracked = entry.status == "?"
+    local group = tracked[entry.kind]
+    if untracked or not group then
+      group = { representative = entry, entries_by_path = {} }
+      table.insert(groups, group)
+      if not untracked then
+        tracked[entry.kind] = group
+      end
+    end
+    group.entries_by_path[entry.path] = entry
+  end
+  return groups
+end
+
+local run_git = async.wrap(function(cmd, cwd, done)
+  vim.system(cmd, { cwd = cwd }, vim.schedule_wrap(done))
+end)
+
+---@param view DiffView
+---@param entry FileEntry
+local function diff_command(view, entry)
+  local cmd = vim.list_extend({}, view.adapter:get_command())
+  vim.list_extend(
+    cmd,
+    { "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-prefix", "-U0" }
+  )
+  if entry.status == "?" then
+    vim.list_extend(cmd, { "--no-index", "--", "/dev/null", entry.path })
+  else
+    table.insert(cmd, "--ignore-submodules")
+    local threshold = view.options.rename_threshold or require("diffview.config").get_config().rename_threshold
+    if threshold then
+      table.insert(cmd, "-M" .. threshold .. "%")
+    end
+    -- Git compares a commit to LOCAL even when Diffview displays LOCAL on the left.
+    if entry.revs.a.type == RevType.LOCAL and entry.revs.b.type == RevType.COMMIT then
+      table.insert(cmd, "-R")
+    end
+    vim.list_extend(cmd, view.adapter:rev_to_args(entry.revs.a, entry.revs.b))
+    table.insert(cmd, "--")
+    vim.list_extend(cmd, view.path_args or {})
+  end
+  return cmd
+end
+
+---@param view DiffView
+---@param entry FileEntry
+---@return string? patch
+local function get_git_diff(view, entry)
+  local result = async.await(run_git(diff_command(view, entry), view.adapter.ctx.toplevel))
+  if diffview_lib.get_current_view() ~= view then
+    return
+  end
+  -- --no-index returns 1 for both differences and inaccessible paths.
+  local has_patch = entry.status == "?" and result.code == 1 and result.stdout ~= ""
+  if result.code == 0 or has_patch then
+    return result.stdout
+  end
+  vim.notify(result.stderr, vim.log.levels.ERROR)
+end
+
+local function patch_path(line)
+  local path = line:sub(5):gsub("\t$", "")
+  if path:sub(1, 1) == '"' then
+    local ok, decoded = pcall(vim.json.decode, path)
+    return ok and decoded or nil
+  end
+  return path
+end
+
+-- Git patches identify files by path. vim.text.diff emits only hunks for one known entry.
+---@param patch string
+---@param hits DiffviewSearchHit[]
+---@param source { buffer_entry?: FileEntry, entries_by_path?: table<string, FileEntry> }
+local function parse_patch(patch, hits, source)
+  local entry = source.buffer_entry
+  local old_row, new_row
+
+  local function add_hit(file_entry, side, row, line)
+    hits[#hits + 1] = { entry = file_entry, side = side, row = row, text = line:sub(2):gsub("\r$", "") }
+  end
+
+  for line in patch:gmatch("([^\n]+)") do
+    if line:match("^diff ") then
+      entry, old_row, new_row = nil, nil, nil
+    elseif line:match("^@@ ") then
+      old_row, new_row = line:match("^@@ %-(%d+)[^ ]* %+(%d+)")
+      old_row, new_row = tonumber(old_row), tonumber(new_row)
+    elseif not old_row then
+      if source.entries_by_path and (line:match("^%-%-%- ") or line:match("^%+%+%+ ")) then
+        entry = source.entries_by_path[patch_path(line)] or entry
+      end
+    elseif entry then
+      local sign = line:sub(1, 1)
+      if sign == "-" then
+        add_hit(entry, "a", old_row, line)
+        old_row = old_row + 1
+      elseif sign == "+" then
+        add_hit(entry, "b", new_row, line)
+        new_row = new_row + 1
+      elseif sign == " " then
+        old_row, new_row = old_row + 1, new_row + 1
+      end
+    end
+  end
+end
+
+---Called from Diffview's async task. Return nil on cancellation or Git failure.
+---@param view DiffView
+---@return DiffviewSearchHit[]?
+function grep.collect(view)
+  local modified = get_modified_buffers()
+  local hits, git_entries = {}, {}
+  for _, entry in ipairs(view.panel:ordered_file_list()) do
+    if entry.kind ~= "conflicting" then
+      local patch = get_buffer_diff(entry, modified)
+      if patch then
+        if diffview_lib.get_current_view() ~= view then
+          return
+        end
+        parse_patch(patch, hits, { buffer_entry = entry })
+      else
+        table.insert(git_entries, entry)
+      end
+    end
+  end
+
+  for _, group in ipairs(group_git_entries(git_entries)) do
+    local patch = get_git_diff(view, group.representative)
+    if not patch then
+      return
+    end
+    parse_patch(patch, hits, group)
+  end
+  return hits
+end
+
+return grep

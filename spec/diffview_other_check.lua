@@ -281,7 +281,7 @@ local function capture_search(label)
       assert(opts.fzf_opts["--ansi"])
       return function()
         enter({ plain })
-      end, candidate
+      end, candidate, results
     end
   end
   error("Missing result: " .. label)
@@ -397,7 +397,17 @@ grep_diff("solo.cpp", "staged", "b", 1, "+staged")
 grep_diff("solo.cpp", "working", "a", 1, "-staged")
 grep_diff("solo.cpp", "working", "b", 1, "+unstaged")
 local working = vim.api.nvim_get_current_buf()
-vim.api.nvim_buf_set_lines(working, 0, 0, false, { "unsaved" })
+
+-- An unsaved edit can remove the entire working diff while the staged diff remains.
+vim.api.nvim_buf_set_lines(working, 0, -1, false, { "staged" })
+assert(vim.bo[working].modified)
+local _, _, candidates = assert(capture_search("solo.cpp:1 (staged) +staged"))
+for _, candidate in ipairs(candidates) do
+  local plain = fzf_utils.strip_ansi_coloring(candidate)
+  assert(not plain:match("solo%.cpp:%d+ %(working%)"), "Empty buffer diff fell back to disk")
+end
+
+vim.api.nvim_buf_set_lines(working, 0, -1, false, { "unsaved", "unstaged" })
 grep_diff("solo.cpp", "working", "a", 1, "-staged")
 grep_diff("solo.cpp", "working", "b", 2, "+unstaged")
 grep_diff("solo.cpp", "working", "b", 1, "+unsaved")
