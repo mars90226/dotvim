@@ -222,6 +222,24 @@ local function pick_diff(label)
   assert(picked, "Missing Diffview picker candidate: " .. label)
 end
 
+-- Ignore invalid picker indices before dispatching to Diffview.
+local set_file = view.set_file
+local picker_calls, jumps = 0, 0
+view.set_file = function()
+  jumps = jumps + 1
+end
+package.loaded["fzf-lua"] = {
+  fzf_exec = function(candidates, opts)
+    picker_calls = picker_calls + 1
+    opts.actions.enter({})
+    opts.actions.enter({ (#candidates + 1) .. "\tmissing" })
+  end,
+}
+vim.api.nvim_feedkeys(",of", "xt", false)
+package.loaded["fzf-lua"] = nil
+view.set_file = set_file
+assert(picker_calls == 1 and jumps == 0, "Invalid picker selection reached set_file")
+
 pick_diff(source .. " (working)")
 wait_for_diff(source)
 
@@ -232,31 +250,55 @@ assert(not view.panel:is_focused(), "The picker did not focus the diff")
 
 vim.opt.runtimepath:prepend(plugins .. "/fzf-lua")
 local fzf_utils = require("fzf-lua.utils")
-local function grep_diff(path, kind, side, row, text)
-  local label = ("%s:%d (%s) %s"):format(path, row, kind, text)
-  local picked = false
+local function capture_search(label)
+  local results, opts, warning
+  vim.notify = function(message)
+    warning = message
+  end
   package.loaded["fzf-lua"] = {
-    fzf_exec = function(candidates, opts)
-      for _, candidate in ipairs(candidates) do
-        assert(not candidate:find("same", 1, true), "Unchanged line in diff picker")
-        local plain = fzf_utils.strip_ansi_coloring(candidate)
-        if plain:sub(-#label) == label then
-          local colors = fzf_utils.ansi_codes
-          local color = side == "a" and colors.red or colors.green
-          assert(opts.fzf_opts["--ansi"] and candidate:find(color(text), 1, true))
-          assert(candidate:find(colors.cyan(path), 1, true))
-          opts.actions.enter({ plain })
-          picked = true
-          return
-        end
-      end
+    fzf_exec = function(candidates, options)
+      results, opts = candidates, options
     end,
   }
   vim.api.nvim_feedkeys(",og", "xt", false)
   assert(
     vim.wait(3000, function()
-      return picked
-        and view.cur_entry.path == path
+      return results ~= nil or warning ~= nil
+    end),
+    "Search did not finish"
+  )
+  package.loaded["fzf-lua"] = nil
+  vim.notify = notify
+  if warning then
+    return nil, warning
+  end
+
+  local enter = opts.actions.enter
+  for _, candidate in ipairs(results) do
+    assert(not candidate:find("same", 1, true), "Unchanged line in diff picker")
+    local plain = fzf_utils.strip_ansi_coloring(candidate)
+    if plain:sub(-#label) == label then
+      assert(opts.fzf_opts["--ansi"])
+      return function()
+        enter({ plain })
+      end, candidate
+    end
+  end
+  error("Missing result: " .. label)
+end
+
+local function grep_diff(path, kind, side, row, text)
+  local label = ("%s:%d (%s) %s"):format(path, row, kind, text)
+  local pick, candidate = capture_search(label)
+  assert(pick, candidate)
+  local colors = fzf_utils.ansi_codes
+  local color = side == "a" and colors.red or colors.green
+  assert(candidate:find(color(text), 1, true))
+  assert(candidate:find(colors.cyan(path), 1, true))
+  pick()
+  assert(
+    vim.wait(3000, function()
+      return view.cur_entry.path == path
         and view.cur_entry.kind == kind
         and vim.api.nvim_get_current_win() == view.cur_layout[side].id
         and vim.api.nvim_win_get_cursor(0)[1] == row
@@ -264,7 +306,6 @@ local function grep_diff(path, kind, side, row, text)
     end),
     "Failed to jump to " .. label
   )
-  package.loaded["fzf-lua"] = nil
   assert(vim.api.nvim_get_current_tabpage() == tab)
 end
 
@@ -278,6 +319,47 @@ vim.cmd.edit(source)
 press_other()
 assert(vim.api.nvim_buf_get_name(0) == temp .. "/" .. test, "Ordinary :Other mapping did not open the test")
 
+vim.cmd.DiffviewOpen({ args = { "--imply-local", "HEAD..HEAD~1", "--selected-file=" .. temp .. "/" .. source } })
+view = assert(lib.get_current_view())
+tab = vim.api.nvim_get_current_tabpage()
+wait_for_diff(source)
+grep_diff(generated_impl, "working", "a", 2, "-new")
+grep_diff(generated_impl, "working", "b", 3, "+removed")
+vim.cmd.DiffviewClose()
+
+local function expect_stale(pick)
+  local warning
+  vim.notify = function(message)
+    warning = message
+  end
+  pick()
+  assert(
+    vim.wait(3000, function()
+      return warning and warning:find("Diff changed", 1, true)
+    end),
+    "Expected a stale result warning"
+  )
+  vim.notify = notify
+end
+
+-- The last hit can match the empty first line of Diffview's null buffer.
+write("solo.cpp", "")
+vim.cmd.DiffviewOpen()
+view = assert(lib.get_current_view())
+tab = vim.api.nvim_get_current_tabpage()
+wait_for_diff("solo.cpp")
+local empty_hit = assert(capture_search("solo.cpp:1 (working) +"))
+write("solo.cpp", "after")
+view:update_files()
+assert(
+  vim.wait(3000, function()
+    return view.files:len() == 0 and view.nulled
+  end),
+  "Expected an empty comparison"
+)
+expect_stale(empty_hit)
+vim.cmd.DiffviewClose()
+
 write("solo.cpp", "staged")
 git("add", "--", "solo.cpp")
 write("solo.cpp", "unstaged")
@@ -286,6 +368,14 @@ vim.cmd.DiffviewOpen()
 view = assert(lib.get_current_view())
 tab = vim.api.nvim_get_current_tabpage()
 wait_for_diff("solo.cpp")
+-- The staged entry has not yet opened its side of the shared index buffer.
+local index = vim.api.nvim_win_get_buf(view.cur_layout.a.id)
+vim.api.nvim_buf_set_lines(index, 0, 0, false, { "unsaved-index" })
+grep_diff("solo.cpp", "staged", "b", 1, "+unsaved-index")
+assert(vim.api.nvim_get_current_buf() == index and vim.bo[index].modified)
+grep_diff("solo.cpp", "working", "a", 2, "-staged")
+vim.api.nvim_buf_set_lines(index, 0, 1, false, {})
+vim.bo[index].modified = false
 vim.api.nvim_set_current_win(view.panel.winid)
 pick_diff("solo.cpp (staged)")
 assert(
@@ -313,34 +403,50 @@ grep_diff("solo.cpp", "working", "b", 2, "+unstaged")
 grep_diff("solo.cpp", "working", "b", 1, "+unsaved")
 assert(vim.bo[working].modified)
 assert(vim.fn.readfile(temp .. "/solo.cpp")[1] == "unstaged")
--- A change while fzf is open must still focus the requested side and flag the stale hit.
+
 vim.api.nvim_set_current_win(view.cur_layout.a.id)
-local warning
+local pick = assert(capture_search("solo.cpp:2 (working) +unstaged"))
+vim.api.nvim_buf_set_lines(working, 1, -1, false, {})
+expect_stale(pick)
+assert(vim.api.nvim_get_current_buf() == working, "Stale hit must focus the new side")
+grep_diff("zzz new file", "working", "b", 1, "+untracked")
+grep_diff("solo.cpp", "working", "b", 1, "+unsaved")
+
+-- The panel still lists the untracked file, but Git cannot read it anymore.
+assert(vim.uv.fs_rename(temp .. "/zzz new file", temp .. "/moved"))
+local missing, warning = capture_search("zzz new file:1 (working) +untracked")
+assert(not missing and warning:find("zzz new file", 1, true), "Missing untracked file was silently ignored")
+assert(vim.uv.fs_rename(temp .. "/moved", temp .. "/zzz new file"))
+
+pick = assert(capture_search("zzz new file:1 (working) +untracked"))
+-- Simulate another jump winning while the selected entry is still in the list.
+local current = vim.api.nvim_get_current_win()
+local superseded = false
+view.set_file = require("diffview.async").void(function()
+  superseded = true
+end)
+warning = nil
 vim.notify = function(message)
   warning = message
 end
-package.loaded["fzf-lua"] = {
-  fzf_exec = function(candidates, opts)
-    for _, candidate in ipairs(candidates) do
-      if fzf_utils.strip_ansi_coloring(candidate):find("solo.cpp:2 (working) +unstaged", 1, true) then
-        vim.api.nvim_buf_set_lines(working, 1, -1, false, {})
-        opts.actions.enter({ candidate })
-        return
-      end
-    end
-  end,
-}
-vim.api.nvim_feedkeys(",og", "xt", false)
+pick()
+vim.notify = notify
+view.set_file = set_file
+assert(superseded and not warning and vim.api.nvim_get_current_win() == current)
+
+git("add", "--", "zzz new file")
+view:update_files()
 assert(
   vim.wait(3000, function()
-    return warning and warning:find("Diff changed", 1, true) and vim.api.nvim_get_current_buf() == working
+    for _, entry in view.files:iter() do
+      if entry.path == "zzz new file" and entry.kind == "staged" then
+        return true
+      end
+    end
   end),
-  "Stale hit must focus the new side and warn"
+  "Expected the untracked entry to move to staged"
 )
-vim.notify = notify
-package.loaded["fzf-lua"] = nil
-grep_diff("zzz new file", "working", "b", 1, "+untracked")
-grep_diff("solo.cpp", "working", "b", 1, "+unsaved")
+expect_stale(pick)
 
 print(
   "PASS: Diffview changed lines, paired-file jumps (including deleted wildcard targets) and file picker (including staged and unstaged entries)"

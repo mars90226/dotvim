@@ -1,5 +1,6 @@
 local async = require("diffview.async")
 local diffview_lib = require("diffview.lib")
+local File = require("diffview.vcs.file").File
 local RevType = require("diffview.vcs.rev").RevType
 local utils = require("vimrc.utils")
 
@@ -11,7 +12,7 @@ local function get_diff_view()
   return view and view:instanceof(DiffView) and view or nil
 end
 
-local function pick(view, prompt, candidates, on_pick, color_scheme)
+local function pick(view, prompt, candidates, items, on_pick, color_scheme)
   require("fzf-lua").fzf_exec(candidates, {
     prompt = prompt,
     previewer = false,
@@ -28,8 +29,9 @@ local function pick(view, prompt, candidates, on_pick, color_scheme)
       ["alt-v"] = false,
       enter = function(selected)
         local index = selected[1] and tonumber(selected[1]:match("^(%d+)\t"))
-        if index and get_diff_view() == view then
-          on_pick(index)
+        local item = items[index]
+        if item and get_diff_view() == view then
+          on_pick(item)
         end
       end,
     },
@@ -53,8 +55,8 @@ function diffview.pick_file()
     candidates[i] = ("%d\t%s  %s (%s)"):format(i, entry.status or " ", vim.fn.strtrans(entry.path), entry.kind)
   end
 
-  pick(view, "Diffview files> ", candidates, function(index)
-    view:set_file(entries[index], true, true)
+  pick(view, "Diffview files> ", candidates, entries, function(entry)
+    view:set_file(entry, true, true)
   end)
 end
 
@@ -98,9 +100,23 @@ local function collect_changes(patch, entries, add, entry)
   end
 end
 
+local function warn_stale_hit()
+  vim.notify("Diff changed. Search again to refresh the results.", vim.log.levels.WARN)
+end
+
 local jump_to_change = async.void(function(view, hit)
   async.await(view:set_file(hit.entry, false, true))
-  if get_diff_view() ~= view or view.cur_entry ~= hit.entry then
+  if get_diff_view() ~= view then
+    return
+  end
+  if view.cur_entry ~= hit.entry or view.files:len() == 0 then
+    -- A newer jump may have won while set_file was loading. Only warn for a removed entry.
+    for _, entry in view.files:iter() do
+      if entry == hit.entry then
+        return
+      end
+    end
+    warn_stale_hit()
     return
   end
   local win = view.cur_layout[hit.side]
@@ -111,7 +127,7 @@ local jump_to_change = async.void(function(view, hit)
   vim.api.nvim_set_current_win(win.id)
   local line = vim.api.nvim_buf_get_lines(0, hit.row - 1, hit.row, false)[1]
   if line ~= hit.text then
-    vim.notify("Diff changed. Search again to refresh the results.", vim.log.levels.WARN)
+    warn_stale_hit()
     return
   end
   vim.api.nvim_win_set_cursor(win.id, { hit.row, 0 })
@@ -136,7 +152,14 @@ local function modified_diff(entry, modified)
     return
   end
   local function changed(file)
-    return modified[file.bufnr] or (file.rev.type == RevType.LOCAL and modified[file.absolute_path])
+    if modified[file.bufnr] then
+      return true
+    end
+    if file.rev.type == RevType.STAGE and file.rev.stage == 0 then
+      -- Working and staged entries share an index buffer even before both files open.
+      return modified[vim.tbl_get(File.index_bufmap, file.adapter.ctx.toplevel, file.path)]
+    end
+    return file.rev.type == RevType.LOCAL and modified[file.absolute_path]
   end
   if changed(a) or changed(b) then
     return vim.text.diff(buffer_text(a), buffer_text(b), { ctxlen = 0 })
@@ -156,6 +179,10 @@ local function diff_command(view, first)
     local threshold = view.options.rename_threshold or require("diffview.config").get_config().rename_threshold
     if threshold then
       table.insert(cmd, "-M" .. threshold .. "%")
+    end
+    -- Git compares a commit to LOCAL even when Diffview displays LOCAL on the left.
+    if first.revs.a.type == RevType.LOCAL and first.revs.b.type == RevType.COMMIT then
+      table.insert(cmd, "-R")
     end
     vim.list_extend(cmd, view.adapter:rev_to_args(first.revs.a, first.revs.b))
     table.insert(cmd, "--")
@@ -218,7 +245,10 @@ diffview.grep = async.void(function()
     local result = async.await(run_git(cmd, view.adapter.ctx.toplevel))
     if get_diff_view() ~= view then
       return
-    elseif result.code ~= 0 and not (first.status == "?" and result.code == 1) then
+    end
+    -- --no-index returns 1 for both differences and inaccessible paths.
+    local has_patch = first.status == "?" and result.code == 1 and result.stdout ~= ""
+    if result.code ~= 0 and not has_patch then
       vim.notify(result.stderr, vim.log.levels.ERROR)
       return
     end
@@ -229,8 +259,8 @@ diffview.grep = async.void(function()
     vim.notify("No changed text lines in this Diffview", vim.log.levels.INFO)
     return
   end
-  pick(view, "Diffview changes> ", candidates, function(index)
-    jump_to_change(view, hits[index])
+  pick(view, "Diffview changes> ", candidates, hits, function(hit)
+    jump_to_change(view, hit)
   end, vim.o.background)
 end)
 
