@@ -229,6 +229,7 @@ local git = {
       local diffview = require("vimrc.plugins.diffview")
       local other_diff = { "n", "<Leader>oo", diffview.open_other_diff, { desc = "Jump to paired diff" } }
       local pick_diff = { "n", "<Leader>of", diffview.pick_file, { desc = "Find Diffview files" } }
+      local grep_diff = { "n", "<Leader>og", diffview.grep, { desc = "Search Diffview changes" } }
       require("diffview").setup({
         file_panel = {
           win_config = {
@@ -241,12 +242,14 @@ local git = {
             { "n", "gL", actions.toggle_lfs_smudge, { desc = "Toggle git-LFS smudge" } },
             other_diff,
             pick_diff,
+            grep_diff,
           },
           file_panel = {
             ["gl"] = false,
             { "n", "gL", actions.toggle_lfs_smudge, { desc = "Toggle git-LFS smudge" } },
             other_diff,
             pick_diff,
+            grep_diff,
           },
         },
       })
