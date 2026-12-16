@@ -204,14 +204,19 @@ press_other()
 vim.ui.select = select
 wait_for_diff(generated_deleted)
 
+vim.opt.runtimepath:prepend(plugins .. "/fzf-lua")
+local fzf_utils = require("fzf-lua.utils")
+
 local function pick_diff(label)
-  local picked = false
+  local picked
   package.loaded["fzf-lua"] = {
     fzf_exec = function(candidates, opts)
       for _, candidate in ipairs(candidates) do
-        if candidate:sub(-#label) == label then
-          opts.actions.enter({ candidate })
-          picked = true
+        local plain = fzf_utils.strip_ansi_coloring(candidate)
+        if plain:sub(-#label) == label then
+          assert(opts.fzf_opts["--ansi"] and opts.fzf_opts["--color"] == vim.o.background)
+          opts.actions.enter({ plain })
+          picked = candidate
           return
         end
       end
@@ -219,7 +224,7 @@ local function pick_diff(label)
   }
   vim.api.nvim_feedkeys(",of", "xt", false)
   package.loaded["fzf-lua"] = nil
-  assert(picked, "Missing Diffview picker candidate: " .. label)
+  return assert(picked, "Missing Diffview picker candidate: " .. label)
 end
 
 -- Ignore invalid picker indices before dispatching to Diffview.
@@ -240,16 +245,24 @@ package.loaded["fzf-lua"] = nil
 view.set_file = set_file
 assert(picker_calls == 1 and jumps == 0, "Invalid picker selection reached set_file")
 
-pick_diff(source .. " (working)")
+vim.o.termguicolors = true
+vim.api.nvim_set_hl(0, "DiffviewStatusModified", { fg = "#abcdef" })
+vim.api.nvim_set_hl(0, "DiffviewStatusDeleted", { fg = "#123456" })
+local colors = fzf_utils.ansi_codes
+local file_row = pick_diff("M  " .. source .. " (working)")
+local modified_status = fzf_utils.ansi_from_hl("DiffviewStatusModified", "M")
+assert(modified_status ~= "M" and file_row:find(modified_status, 1, true), "Incorrect modified status color")
+assert(file_row:find(colors.grey("ui/src/") .. colors.cyan("Example.vue"), 1, true))
+assert(file_row:find(colors.grey("(working)"), 1, true))
 wait_for_diff(source)
 
 vim.api.nvim_set_current_win(view.panel.winid)
-pick_diff("D  " .. deleted_header .. " (working)")
+local deleted_row = pick_diff("D  " .. deleted_header .. " (working)")
+local deleted_status = fzf_utils.ansi_from_hl("DiffviewStatusDeleted", "D")
+assert(deleted_status ~= "D" and deleted_row:find(deleted_status, 1, true), "Incorrect deleted status color")
 wait_for_diff(deleted_header)
 assert(not view.panel:is_focused(), "The picker did not focus the diff")
 
-vim.opt.runtimepath:prepend(plugins .. "/fzf-lua")
-local fzf_utils = require("fzf-lua.utils")
 local function capture_search(label)
   local results, opts, warning
   vim.notify = function(message)
@@ -377,7 +390,8 @@ grep_diff("solo.cpp", "working", "a", 2, "-staged")
 vim.api.nvim_buf_set_lines(index, 0, 1, false, {})
 vim.bo[index].modified = false
 vim.api.nvim_set_current_win(view.panel.winid)
-pick_diff("solo.cpp (staged)")
+local staged_row = pick_diff("solo.cpp (staged)")
+assert(staged_row:find(colors.cyan("solo.cpp") .. " " .. colors.green("(staged)"), 1, true))
 assert(
   vim.wait(3000, function()
     return view.panel.cur_file.kind == "staged"

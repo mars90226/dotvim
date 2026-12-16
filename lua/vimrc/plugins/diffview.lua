@@ -19,7 +19,6 @@ end
 ---@field items T[]
 ---@field format_item fun(item: T): string
 ---@field on_pick fun(item: T)
----@field color_scheme? string
 
 ---@generic T
 ---@param view DiffView
@@ -37,7 +36,7 @@ local function pick(view, opts)
     no_resume = true,
     fzf_opts = {
       ["--ansi"] = true,
-      ["--color"] = opts.color_scheme,
+      ["--color"] = vim.o.background,
       ["--delimiter"] = "\\t",
       ["--with-nth"] = "2..",
       ["--no-multi"] = true,
@@ -68,12 +67,34 @@ function diffview.pick_file()
     return
   end
 
+  local fzf = require("fzf-lua.utils")
+  local colors = fzf.ansi_codes
+  local hl = require("diffview.hl")
+  local statuses = {}
+
+  ---@param entry FileEntry
+  local function format_file(entry)
+    local status = entry.status or " "
+    if not statuses[status] then
+      statuses[status] = fzf.ansi_from_hl(hl.get_git_hl(status), status)
+    end
+
+    local path = vim.fn.strtrans(entry.path)
+    local directory = path:match("^.*/") or ""
+    local filename = path:sub(#directory + 1)
+    local kind_color = entry.kind == "staged" and colors.green or colors.grey
+    return ("%s  %s%s %s"):format(
+      statuses[status],
+      colors.grey(directory),
+      colors.cyan(filename),
+      kind_color("(" .. entry.kind .. ")")
+    )
+  end
+
   pick(view, {
     prompt = "Diffview files> ",
     items = entries,
-    format_item = function(entry)
-      return ("%s  %s (%s)"):format(entry.status or " ", vim.fn.strtrans(entry.path), entry.kind)
-    end,
+    format_item = format_file,
     on_pick = function(entry)
       view:set_file(entry, true, true)
     end,
@@ -150,7 +171,6 @@ diffview.grep = async.void(function()
     prompt = "Diffview changes> ",
     items = hits,
     format_item = format_change,
-    color_scheme = vim.o.background,
     on_pick = function(hit)
       jump_to_change(view, hit)
     end,
