@@ -1,12 +1,59 @@
+local async = require("diffview.async")
 local diffview_lib = require("diffview.lib")
+local grep = require("vimrc.plugins.diffview.grep")
 local utils = require("vimrc.utils")
 
 local diffview = {}
 
+---@return DiffView?
 local function get_diff_view()
   local view = diffview_lib.get_current_view()
   local DiffView = require("diffview.scene.views.diff.diff_view").DiffView
-  return view and view:instanceof(DiffView) and view or nil
+  if view and view:instanceof(DiffView) then
+    return view --[[@as DiffView]]
+  end
+end
+
+---@class DiffviewPickerOptions<T>
+---@field prompt string
+---@field items T[]
+---@field format_item fun(item: T): string
+---@field on_pick fun(item: T)
+---@field color_scheme? string
+
+---@generic T
+---@param view DiffView
+---@param opts DiffviewPickerOptions<T>
+local function pick(view, opts)
+  -- Hide the item index in fzf so paths and display text never need parsing.
+  local candidates = {}
+  for index, item in ipairs(opts.items) do
+    candidates[index] = ("%d\t%s"):format(index, opts.format_item(item))
+  end
+
+  require("fzf-lua").fzf_exec(candidates, {
+    prompt = opts.prompt,
+    previewer = false,
+    no_resume = true,
+    fzf_opts = {
+      ["--ansi"] = true,
+      ["--color"] = opts.color_scheme,
+      ["--delimiter"] = "\\t",
+      ["--with-nth"] = "2..",
+      ["--no-multi"] = true,
+    },
+    actions = {
+      ["alt-g"] = false,
+      ["alt-v"] = false,
+      enter = function(selected)
+        local index = selected[1] and tonumber(selected[1]:match("^(%d+)\t"))
+        local item = opts.items[index]
+        if item and get_diff_view() == view then
+          opts.on_pick(item)
+        end
+      end,
+    },
+  })
 end
 
 function diffview.pick_file()
@@ -21,33 +68,94 @@ function diffview.pick_file()
     return
   end
 
-  local candidates = {}
-  for i, entry in ipairs(entries) do
-    candidates[i] = ("%d\t%s  %s (%s)"):format(i, entry.status or " ", vim.fn.strtrans(entry.path), entry.kind)
-  end
-
-  require("fzf-lua").fzf_exec(candidates, {
+  pick(view, {
     prompt = "Diffview files> ",
-    previewer = false,
-    no_resume = true,
-    fzf_opts = {
-      ["--delimiter"] = "\\t",
-      ["--with-nth"] = "2..",
-      ["--no-multi"] = true,
-    },
-    actions = {
-      ["alt-g"] = false,
-      ["alt-v"] = false,
-      enter = function(selected)
-        local index = selected[1] and tonumber(selected[1]:match("^(%d+)\t"))
-        local entry = entries[index]
-        if entry and get_diff_view() == view then
-          view:set_file(entry, true, true)
-        end
-      end,
-    },
+    items = entries,
+    format_item = function(entry)
+      return ("%s  %s (%s)"):format(entry.status or " ", vim.fn.strtrans(entry.path), entry.kind)
+    end,
+    on_pick = function(entry)
+      view:set_file(entry, true, true)
+    end,
   })
 end
+
+---@param hit DiffviewSearchHit
+local function format_change(hit)
+  local colors = require("fzf-lua.utils").ansi_codes
+  local deletion = hit.side == "a"
+  local color = deletion and colors.red or colors.green
+  local sign = deletion and "-" or "+"
+  return ("%s:%s (%s) %s"):format(
+    colors.cyan(vim.fn.strtrans(hit.entry.path)),
+    colors.yellow(tostring(hit.row)),
+    hit.entry.kind,
+    color(vim.fn.strtrans(sign .. hit.text))
+  )
+end
+
+local function warn_stale_hit()
+  vim.notify("Diff changed. Search again to refresh the results.", vim.log.levels.WARN)
+end
+
+---@param view DiffView
+---@param hit DiffviewSearchHit
+local jump_to_change = async.void(function(view, hit)
+  async.await(view:set_file(hit.entry, false, true))
+  if get_diff_view() ~= view then
+    return
+  end
+  if view.cur_entry ~= hit.entry or view.files:len() == 0 then
+    -- A newer jump may have won while set_file was loading. Only warn for a removed entry.
+    for _, entry in view.files:iter() do
+      if entry == hit.entry then
+        return
+      end
+    end
+    warn_stale_hit()
+    return
+  end
+  local win = view.cur_layout[hit.side]
+  if not win then
+    vim.notify("The selected side is hidden in this Diffview layout", vim.log.levels.WARN)
+    return
+  end
+  vim.api.nvim_set_current_win(win.id)
+  local line = vim.api.nvim_buf_get_lines(0, hit.row - 1, hit.row, false)[1]
+  if line ~= hit.text then
+    warn_stale_hit()
+    return
+  end
+  vim.api.nvim_win_set_cursor(win.id, { hit.row, 0 })
+  vim.cmd("normal! zvzz")
+end)
+
+diffview.grep = async.void(function()
+  local view = get_diff_view()
+  if not view or view.adapter.config_key ~= "git" then
+    vim.notify("Search requires a Git :DiffviewOpen comparison", vim.log.levels.INFO)
+    return
+  end
+
+  local hits = grep.collect(view)
+  if not hits then
+    return
+  end
+  if #hits == 0 then
+    vim.notify("No changed text lines in this Diffview", vim.log.levels.INFO)
+    return
+  end
+
+  pick(view, {
+    prompt = "Diffview changes> ",
+    items = hits,
+    format_item = format_change,
+    color_scheme = vim.o.background,
+    on_pick = function(hit)
+      jump_to_change(view, hit)
+    end,
+  })
+end)
 
 function diffview.open_other_diff()
   local view = get_diff_view()
@@ -77,7 +185,7 @@ function diffview.open_other_diff()
     if
       other_paths[entry.absolute_path]
       or vim.iter(wildcard_targets):any(function(pattern)
-        return entry.absolute_path:match(pattern) ~= nil
+        return entry.absolute_path:match(pattern --[[@as string]]) ~= nil
       end)
     then
       entries[#entries + 1] = entry
