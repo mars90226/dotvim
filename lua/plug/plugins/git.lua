@@ -231,6 +231,8 @@ local git = {
       local pick_diff = { "n", "<Leader>of", diffview.pick_file, { desc = "Find Diffview files" } }
       local grep_diff = { "n", "<Leader>og", diffview.grep, { desc = "Search Diffview changes" } }
       local grep_word = { "n", "<Leader>ok", diffview.grep_cword, { desc = "Search Diffview changes for cursor word" } }
+      local grep_visual =
+        { "x", "<Leader>ok", diffview.grep_visual, { desc = "Search Diffview changes for selection" } }
       require("diffview").setup({
         file_panel = {
           win_config = {
@@ -245,6 +247,7 @@ local git = {
             pick_diff,
             grep_diff,
             grep_word,
+            grep_visual,
           },
           file_panel = {
             ["gl"] = false,
@@ -253,6 +256,7 @@ local git = {
             pick_diff,
             grep_diff,
             grep_word,
+            grep_visual,
           },
         },
       })

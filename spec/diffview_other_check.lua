@@ -76,7 +76,31 @@ for _, path in ipairs({
 }) do
   write(path, "before")
 end
-vim.fn.writefile({ "same", "New", "removed", "中文new", "new-bar" }, temp .. "/" .. generated_impl)
+vim.fn.writefile({
+  "same",
+  "New",
+  "removed",
+  "中文new",
+  "new-bar",
+  "a.b + c",
+  "axb + c",
+  "next",
+  "alpha",
+  "beta",
+  "alpha",
+  "beta",
+  "end c",
+  "",
+  "end c",
+  "occupied",
+  "",
+  "",
+  "",
+  "foo",
+  "foo",
+  "foo",
+  "end c",
+}, temp .. "/" .. generated_impl)
 git("add", "--", ".")
 git("commit", "-qm", "before")
 for _, path in ipairs({
@@ -361,6 +385,41 @@ end
 vim.api.nvim_win_set_cursor(0, { 2, 0 })
 local sensitive = grep_diff(generated_impl, "working", "a", 2, "-New", ",ok")
 assert(#sensitive == 1)
+-- Visual search matches substrings and literal punctuation without changing registers.
+local register = vim.fn.getreg('"')
+local partial = grep_diff(generated_impl, "working", "a", 4, "-中文new", "lvl,ok")
+assert(#partial == 4)
+local unicode = grep_diff(generated_impl, "working", "a", 4, "-中文new", "lvh,ok")
+assert(#unicode == 1)
+local literal = grep_diff(generated_impl, "working", "a", 6, "-a.b + c", "2jV,ok")
+assert(#literal == 1)
+local selection = vim.o.selection
+vim.o.selection = "exclusive"
+grep_diff(generated_impl, "working", "a", 7, "-axb + c", "vl,ok")
+vim.o.selection = selection
+vim.api.nvim_win_set_cursor(0, { 6, 0 })
+local multiline = grep_diff(generated_impl, "working", "a", 6, "-a.b + c", "Vj,ok")
+assert(#multiline == 1)
+-- "c\nn" also appears across the deletion/addition boundary ("end c" then "new").
+local contiguous = grep_diff(generated_impl, "working", "a", 7, "-axb + c", "j$vj0,ok")
+assert(#contiguous == 1)
+local repeated = grep_diff(generated_impl, "working", "a", 11, "-alpha", "9GVj,ok")
+assert(#repeated == 2)
+grep_diff(generated_impl, "working", "a", 9, "-alpha", "Vj,ok")
+-- Only the first "end c" is followed by a blank line. The last one ends the deletion block.
+local trailing_blank = grep_diff(generated_impl, "working", "a", 13, "-end c", "13GVj,ok")
+assert(#trailing_blank == 1, "A separator was mistaken for a changed blank line")
+local leading_blank = grep_diff(generated_impl, "working", "a", 14, "-", "jVj,ok")
+assert(#leading_blank == 1)
+local blanks = grep_diff(generated_impl, "working", "a", 17, "-", "17GV2j,ok")
+assert(#blanks == 1)
+-- Both occurrences of "o\nf" share the middle line and arrive in one rg event.
+local shared = grep_diff(generated_impl, "working", "a", 21, "-foo", "20G$vj0,ok")
+assert(#shared == 2)
+assert(vim.fn.mode() == "n" and vim.fn.getreg('"') == register)
+local _, unchanged = capture_search("", "ggVj,ok")
+assert(unchanged and unchanged:find("No changed lines matching", 1, true))
+assert(vim.fn.mode() == "n")
 grep_diff(deleted_header, "working", "a", 1, "-before")
 
 vim.cmd.DiffviewClose()
@@ -401,6 +460,8 @@ local empty_hit = assert(capture_search("solo.cpp:1 (working) +"))
 vim.api.nvim_set_current_win(view.cur_layout.b.id)
 local _, no_word = capture_search("", ",ok")
 assert(no_word == "No word under cursor")
+local _, no_selection = capture_search("", "V,ok")
+assert(no_selection == "No text selected")
 write("solo.cpp", "after")
 view:update_files()
 assert(

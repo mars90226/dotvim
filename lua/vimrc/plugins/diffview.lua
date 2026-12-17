@@ -151,8 +151,8 @@ local jump_to_change = async.void(function(view, hit)
   vim.cmd("normal! zvzz")
 end)
 
----@param word? string
-diffview.grep = async.void(function(word)
+---@param query? DiffviewSearchQuery
+diffview.grep = async.void(function(query)
   local view = get_diff_view()
   if not view or view.adapter.config_key ~= "git" then
     vim.notify("Search requires a Git :DiffviewOpen comparison", vim.log.levels.INFO)
@@ -168,19 +168,25 @@ diffview.grep = async.void(function(word)
     return
   end
 
-  if word then
-    hits = grep.filter_by_word(view, hits, word)
+  local prompt = "Diffview changes> "
+  if query then
+    hits = grep.filter(view, hits, query)
     if not hits then
       return
     end
+    local label = vim.fn.strtrans(query.text)
+    if vim.fn.strchars(label) > 40 then
+      label = vim.fn.strcharpart(label, 0, 40) .. "…"
+    end
     if #hits == 0 then
-      vim.notify("No changed lines matching " .. word, vim.log.levels.INFO)
+      vim.notify("No changed lines matching " .. label, vim.log.levels.INFO)
       return
     end
+    prompt = ("Diffview changes [%s]> "):format(label)
   end
 
   pick(view, {
-    prompt = word and ("Diffview changes [%s]> "):format(word) or "Diffview changes> ",
+    prompt = prompt,
     items = hits,
     format_item = format_change,
     on_pick = function(hit)
@@ -195,7 +201,21 @@ function diffview.grep_cword()
     vim.notify("No word under cursor", vim.log.levels.INFO)
     return
   end
-  diffview.grep(word)
+  diffview.grep({ text = word, pattern = require("fzf-lua.utils").rg_escape_cword(word) })
+end
+
+function diffview.grep_visual()
+  local lines = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), {
+    type = vim.fn.mode(),
+    exclusive = vim.o.selection == "exclusive",
+  })
+  vim.cmd.normal({ vim.keycode("<Esc>"), bang = true })
+  local text = table.concat(lines, "\n")
+  if text == "" then
+    vim.notify("No text selected", vim.log.levels.INFO)
+    return
+  end
+  diffview.grep({ text = text, pattern = require("fzf-lua.utils").rg_escape(text) })
 end
 
 function diffview.open_other_diff()
