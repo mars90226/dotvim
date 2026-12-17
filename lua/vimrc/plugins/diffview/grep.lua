@@ -214,18 +214,58 @@ function grep.collect(view)
   return hits
 end
 
+---@class DiffviewSearchQuery
+---@field text string
+---@field pattern string
+
+-- A JSON match can contain multiple starts within the same set of lines.
+local function multiline_hits(output, lines, by_line)
+  local matches = {}
+  for record in output:gmatch("[^\n]+") do
+    local event = vim.json.decode(record)
+    if event.type == "match" then
+      local row, start = event.data.line_number, 0
+      for _, match in ipairs(event.data.submatches) do
+        -- Offsets are relative to the first line in this event, in bytes.
+        while match.start > start + #lines[row] do
+          start = start + #lines[row] + 1
+          row = row + 1
+        end
+        matches[#matches + 1] = by_line[row]
+      end
+    end
+  end
+  return matches
+end
+
 ---@param view DiffView
 ---@param hits DiffviewSearchHit[]
----@param word string
+---@param query DiffviewSearchQuery
 ---@return DiffviewSearchHit[]?
-function grep.filter_by_word(view, hits, word)
-  -- Each changed line occupies one stdin line, so rg's line numbers index the original hits.
-  local lines = vim.tbl_map(function(hit)
-    return hit.text
-  end, hits)
-  local pattern = require("fzf-lua.utils").rg_escape_cword(word)
-  local cmd = { "rg", "--no-config", "--no-encoding", "--text", "--smart-case", "--line-number", "-e", pattern, "-" }
-  local result = async.await(run_command(cmd, { stdin = table.concat(lines, "\n") .. "\n" }))
+function grep.filter(view, hits, query)
+  local multiline = query.text:find("\n", 1, true) ~= nil
+  local lines, by_line = {}, {}
+  for i, hit in ipairs(hits) do
+    local prev = hits[i - 1]
+    if multiline and prev and (hit.entry ~= prev.entry or hit.side ~= prev.side or hit.row ~= prev.row + 1) then
+      -- Keep a match from spanning unrelated changes.
+      lines[#lines + 1] = "\0"
+    end
+    lines[#lines + 1] = hit.text
+    by_line[#lines] = hit
+  end
+
+  local cmd = { "rg", "--no-config", "--no-encoding", "--text", "--smart-case", "--line-number" }
+  local pattern = query.pattern
+  if multiline then
+    vim.list_extend(cmd, { "--multiline", "--json" })
+    -- Selected blank lines must be empty, including at a change boundary.
+    local left = query.text:sub(1, 1) == "\n" and "^" or ""
+    local right = query.text:sub(-1) == "\n" and "$" or ""
+    pattern = "(?m)" .. left .. pattern .. right
+  end
+  vim.list_extend(cmd, { "-e", pattern, "-" })
+  local result = async.await(run_command(cmd, { stdin = table.concat(lines, "\n") }))
   if diffview_lib.get_current_view() ~= view then
     return
   end
@@ -240,6 +280,9 @@ function grep.filter_by_word(view, hits, word)
     return
   end
 
+  if multiline then
+    return multiline_hits(result.stdout, lines, by_line)
+  end
   local matches = {}
   for index in result.stdout:gmatch("(%d+):[^\n]*") do
     matches[#matches + 1] = hits[tonumber(index)]
