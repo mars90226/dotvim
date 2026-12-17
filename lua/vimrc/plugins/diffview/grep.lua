@@ -87,8 +87,12 @@ local function group_git_entries(entries)
   return groups
 end
 
-local run_git = async.wrap(function(cmd, cwd, done)
-  vim.system(cmd, { cwd = cwd }, vim.schedule_wrap(done))
+local run_command = async.wrap(function(cmd, opts, done)
+  local finish = vim.schedule_wrap(done)
+  local ok, err = pcall(vim.system, cmd, opts, finish)
+  if not ok then
+    finish({ code = -1, stderr = tostring(err) })
+  end
 end)
 
 ---@param view DiffView
@@ -122,7 +126,7 @@ end
 ---@param entry FileEntry
 ---@return string? patch
 local function get_git_diff(view, entry)
-  local result = async.await(run_git(diff_command(view, entry), view.adapter.ctx.toplevel))
+  local result = async.await(run_command(diff_command(view, entry), { cwd = view.adapter.ctx.toplevel }))
   if diffview_lib.get_current_view() ~= view then
     return
   end
@@ -208,6 +212,39 @@ function grep.collect(view)
     parse_patch(patch, hits, group)
   end
   return hits
+end
+
+---@param view DiffView
+---@param hits DiffviewSearchHit[]
+---@param word string
+---@return DiffviewSearchHit[]?
+function grep.filter_by_word(view, hits, word)
+  -- Each changed line occupies one stdin line, so rg's line numbers index the original hits.
+  local lines = vim.tbl_map(function(hit)
+    return hit.text
+  end, hits)
+  local pattern = require("fzf-lua.utils").rg_escape_cword(word)
+  local cmd = { "rg", "--no-config", "--no-encoding", "--text", "--smart-case", "--line-number", "-e", pattern, "-" }
+  local result = async.await(run_command(cmd, { stdin = table.concat(lines, "\n") .. "\n" }))
+  if diffview_lib.get_current_view() ~= view then
+    return
+  end
+  if result.signal and result.signal ~= 0 then
+    vim.notify("ripgrep stopped by signal " .. result.signal, vim.log.levels.ERROR)
+    return
+  end
+  if result.code == 1 then
+    return {}
+  elseif result.code ~= 0 then
+    vim.notify("Diffview search failed: " .. result.stderr, vim.log.levels.ERROR)
+    return
+  end
+
+  local matches = {}
+  for index in result.stdout:gmatch("(%d+):[^\n]*") do
+    matches[#matches + 1] = hits[tonumber(index)]
+  end
+  return matches
 end
 
 return grep
