@@ -76,7 +76,7 @@ for _, path in ipairs({
 }) do
   write(path, "before")
 end
-vim.fn.writefile({ "same", "old", "removed" }, temp .. "/" .. generated_impl)
+vim.fn.writefile({ "same", "New", "removed", "中文new", "new-bar" }, temp .. "/" .. generated_impl)
 git("add", "--", ".")
 git("commit", "-qm", "before")
 for _, path in ipairs({
@@ -263,7 +263,7 @@ assert(deleted_status ~= "D" and deleted_row:find(deleted_status, 1, true), "Inc
 wait_for_diff(deleted_header)
 assert(not view.panel:is_focused(), "The picker did not focus the diff")
 
-local function capture_search(label)
+local function capture_search(label, keys)
   local results, opts, warning
   vim.notify = function(message)
     warning = message
@@ -273,7 +273,7 @@ local function capture_search(label)
       results, opts = candidates, options
     end,
   }
-  vim.api.nvim_feedkeys(",og", "xt", false)
+  vim.api.nvim_feedkeys(keys or ",og", "xt", false)
   assert(
     vim.wait(3000, function()
       return results ~= nil or warning ~= nil
@@ -283,6 +283,7 @@ local function capture_search(label)
   package.loaded["fzf-lua"] = nil
   vim.notify = notify
   if warning then
+    assert(results == nil, "Search opened the picker despite a warning")
     return nil, warning
   end
 
@@ -300,9 +301,9 @@ local function capture_search(label)
   error("Missing result: " .. label)
 end
 
-local function grep_diff(path, kind, side, row, text)
+local function grep_diff(path, kind, side, row, text, keys)
   local label = ("%s:%d (%s) %s"):format(path, row, kind, text)
-  local pick, candidate = capture_search(label)
+  local pick, candidate, results = capture_search(label, keys)
   assert(pick, candidate)
   local colors = fzf_utils.ansi_codes
   local color = side == "a" and colors.red or colors.green
@@ -320,11 +321,46 @@ local function grep_diff(path, kind, side, row, text)
     "Failed to jump to " .. label
   )
   assert(vim.api.nvim_get_current_tabpage() == tab)
+  return results
 end
 
 vim.api.nvim_set_current_win(view.panel.winid)
 grep_diff(generated_impl, "working", "a", 3, "-removed")
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+local _, no_match = capture_search("", ",ok")
+assert(no_match == "No changed lines matching same")
+
+local function expect_rg_error(run_rg, expected)
+  local system = vim.system
+  vim.system = function(cmd, opts, done)
+    if cmd[1] == "rg" then
+      return run_rg(done)
+    end
+    return system(cmd, opts, done)
+  end
+  local pick, message = capture_search("", ",ok")
+  vim.system = system
+  assert(not pick and message:find(expected, 1, true), "Expected ripgrep error: " .. expected)
+end
+
+expect_rg_error(function()
+  error("rg unavailable")
+end, "rg unavailable")
+expect_rg_error(function(done)
+  done({ code = 0, signal = 15, stdout = "" })
+end, "signal 15")
+
 grep_diff(generated_impl, "working", "b", 2, "+new")
+-- Like grep_cword, use ripgrep boundaries even when CSS treats '-' as a keyword character.
+vim.opt_local.iskeyword:append("-")
+local insensitive = grep_diff(generated_impl, "working", "a", 5, "-new-bar", ",ok")
+assert(#insensitive == 3, "Expected new, New and new-bar, excluding 中文new")
+for _, candidate in ipairs(insensitive) do
+  assert(not candidate:find("中文new", 1, true))
+end
+vim.api.nvim_win_set_cursor(0, { 2, 0 })
+local sensitive = grep_diff(generated_impl, "working", "a", 2, "-New", ",ok")
+assert(#sensitive == 1)
 grep_diff(deleted_header, "working", "a", 1, "-before")
 
 vim.cmd.DiffviewClose()
@@ -362,6 +398,9 @@ view = assert(lib.get_current_view())
 tab = vim.api.nvim_get_current_tabpage()
 wait_for_diff("solo.cpp")
 local empty_hit = assert(capture_search("solo.cpp:1 (working) +"))
+vim.api.nvim_set_current_win(view.cur_layout.b.id)
+local _, no_word = capture_search("", ",ok")
+assert(no_word == "No word under cursor")
 write("solo.cpp", "after")
 view:update_files()
 assert(
@@ -376,7 +415,7 @@ vim.cmd.DiffviewClose()
 write("solo.cpp", "staged")
 git("add", "--", "solo.cpp")
 write("solo.cpp", "unstaged")
-write("zzz new file", "untracked")
+vim.fn.writefile({ "untracked", "staged_extra" }, temp .. "/zzz new file")
 vim.cmd.DiffviewOpen()
 view = assert(lib.get_current_view())
 tab = vim.api.nvim_get_current_tabpage()
@@ -408,7 +447,10 @@ assert(
 assert(vim.api.nvim_get_current_tabpage() == tab, "The picker changed tabs")
 
 grep_diff("solo.cpp", "staged", "b", 1, "+staged")
-grep_diff("solo.cpp", "working", "a", 1, "-staged")
+-- Exclude "unstaged", "staged_extra" and the "(staged)" display label.
+local matches = grep_diff("solo.cpp", "working", "a", 1, "-staged", ",ok")
+assert(#matches == 2)
+grep_diff("solo.cpp", "staged", "b", 1, "+staged", ",ok")
 grep_diff("solo.cpp", "working", "b", 1, "+unstaged")
 local working = vim.api.nvim_get_current_buf()
 

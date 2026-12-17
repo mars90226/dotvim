@@ -151,7 +151,8 @@ local jump_to_change = async.void(function(view, hit)
   vim.cmd("normal! zvzz")
 end)
 
-diffview.grep = async.void(function()
+---@param word? string
+diffview.grep = async.void(function(word)
   local view = get_diff_view()
   if not view or view.adapter.config_key ~= "git" then
     vim.notify("Search requires a Git :DiffviewOpen comparison", vim.log.levels.INFO)
@@ -167,8 +168,19 @@ diffview.grep = async.void(function()
     return
   end
 
+  if word then
+    hits = grep.filter_by_word(view, hits, word)
+    if not hits then
+      return
+    end
+    if #hits == 0 then
+      vim.notify("No changed lines matching " .. word, vim.log.levels.INFO)
+      return
+    end
+  end
+
   pick(view, {
-    prompt = "Diffview changes> ",
+    prompt = word and ("Diffview changes [%s]> "):format(word) or "Diffview changes> ",
     items = hits,
     format_item = format_change,
     on_pick = function(hit)
@@ -176,6 +188,15 @@ diffview.grep = async.void(function()
     end,
   })
 end)
+
+function diffview.grep_cword()
+  local ok, word = pcall(vim.fn.expand, "<cword>")
+  if not ok or word == "" then
+    vim.notify("No word under cursor", vim.log.levels.INFO)
+    return
+  end
+  diffview.grep(word)
+end
 
 function diffview.open_other_diff()
   local view = get_diff_view()
