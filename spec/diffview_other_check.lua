@@ -101,6 +101,8 @@ vim.fn.writefile({
   "foo",
   "end c",
 }, temp .. "/" .. generated_impl)
+write("replaced", "old file")
+write("relocated", "moved file")
 git("add", "--", ".")
 git("commit", "-qm", "before")
 for _, path in ipairs({
@@ -119,6 +121,13 @@ for _, path in ipairs({
   write(path, "after")
 end
 git("rm", "-q", "--", "sample.c", deleted_header, generated_deleted)
+git("rm", "-q", "--", "replaced")
+write("replaced/child", "nested file")
+git("add", "--", "replaced/child")
+git("rm", "-q", "--", "relocated")
+write("relocated/main", "moved file")
+write("relocated/other", "unrelated sibling")
+git("add", "--", "relocated")
 vim.fn.writefile({ "same", "new" }, temp .. "/" .. generated_impl)
 git("add", "-u")
 git("commit", "-qm", "after")
@@ -231,15 +240,42 @@ wait_for_diff(generated_deleted)
 vim.opt.runtimepath:prepend(plugins .. "/fzf-lua")
 local fzf_utils = require("fzf-lua.utils")
 
-local function pick_diff(label)
-  local picked
+-- Drive the real fzf-lua previewer without opening a terminal in the test runner.
+local function preview_candidate(opts, candidate)
+  local current, win = view.cur_entry, vim.api.nvim_get_current_win()
+  local previewer = require("fzf-lua.previewer").new(opts.previewer, opts)
+  local result
+  local immediate = previewer:parse_entry(candidate, function(entry)
+    result = entry
+  end)
+  if immediate then
+    result = immediate
+  else
+    assert(
+      vim.wait(3000, function()
+        return result ~= nil
+      end),
+      "Preview did not finish"
+    )
+  end
+  assert(view.cur_entry == current and vim.api.nvim_get_current_win() == win, "Preview changed the active diff")
+  assert(result.filetype == "diff", vim.inspect(result.content))
+  assert(previewer:parse_entry(candidate).content == result.content, "Patch was not reused")
+  return result
+end
+
+local function pick_diff(label, preview_only)
+  local picked, preview
   package.loaded["fzf-lua"] = {
     fzf_exec = function(candidates, opts)
       for _, candidate in ipairs(candidates) do
         local plain = fzf_utils.strip_ansi_coloring(candidate)
         if plain:sub(-#label) == label then
           assert(opts.fzf_opts["--ansi"] and opts.fzf_opts["--color"] == vim.o.background)
-          opts.actions.enter({ plain })
+          preview = preview_candidate(opts, plain)
+          if not preview_only then
+            opts.actions.enter({ plain })
+          end
           picked = candidate
           return
         end
@@ -248,7 +284,7 @@ local function pick_diff(label)
   }
   vim.api.nvim_feedkeys(",of", "xt", false)
   package.loaded["fzf-lua"] = nil
-  return assert(picked, "Missing Diffview picker candidate: " .. label)
+  return assert(picked, "Missing Diffview picker candidate: " .. label), preview
 end
 
 -- Ignore invalid picker indices before dispatching to Diffview.
@@ -273,15 +309,63 @@ vim.o.termguicolors = true
 vim.api.nvim_set_hl(0, "DiffviewStatusModified", { fg = "#abcdef" })
 vim.api.nvim_set_hl(0, "DiffviewStatusDeleted", { fg = "#123456" })
 local colors = fzf_utils.ansi_codes
-local file_row = pick_diff("M  " .. source .. " (working)")
+local _, replaced = pick_diff("D  replaced (working)", true)
+assert(vim.tbl_contains(replaced.content, "-old file") and not vim.tbl_contains(replaced.content, "+nested file"))
+local _, renamed = pick_diff("R  relocated/main (working)", true)
+assert(vim.tbl_contains(renamed.content, "rename from relocated"))
+assert(not vim.tbl_contains(renamed.content, "+unrelated sibling"), "Rename included a sibling")
+local file_row, file_preview = pick_diff("M  " .. source .. " (working)")
+assert(vim.tbl_contains(file_preview.content, "-before") and vim.tbl_contains(file_preview.content, "+after"))
+assert(file_preview.title == source .. " (working)")
 local modified_status = fzf_utils.ansi_from_hl("DiffviewStatusModified", "M")
 assert(modified_status ~= "M" and file_row:find(modified_status, 1, true), "Incorrect modified status color")
 assert(file_row:find(colors.grey("ui/src/") .. colors.cyan("Example.vue"), 1, true))
 assert(file_row:find(colors.grey("(working)"), 1, true))
 wait_for_diff(source)
 
+-- Interrupted patches must not be cached. A late retry must not repopulate a cleared picker.
+do
+  local spec = require("vimrc.plugins.diffview.preview").new(view, function()
+    return view.cur_entry
+  end)
+  local previewer = require("fzf-lua.previewer").new(spec, {})
+  local system, delayed, failure = vim.system, nil, nil
+  vim.system = function(_, _, done)
+    delayed = done
+  end
+  previewer:parse_entry("file", function(entry)
+    failure = entry
+  end)
+  delayed({ code = 0, signal = 15, stdout = "partial" })
+  assert(vim.wait(1000, function()
+    return failure ~= nil
+  end))
+  assert(failure.content[1]:find("signal 15", 1, true))
+  delayed = nil
+  previewer.win = {
+    validate_preview = function()
+      return true
+    end,
+  }
+  local discarded
+  local task = coroutine.create(function()
+    discarded = previewer:populate_preview_buf("file") == false
+  end)
+  assert(coroutine.resume(task))
+  vim.system = system
+  assert(delayed, "Interrupted preview was cached")
+  previewer:clear_preview_buf(true)
+  delayed({ code = 0, stdout = "+late" })
+  assert(vim.wait(1000, function()
+    return coroutine.status(task) == "dead"
+  end))
+  assert(discarded and not previewer.preview_bufnr, "Late preview restored after clearing")
+end
+
 vim.api.nvim_set_current_win(view.panel.winid)
-local deleted_row = pick_diff("D  " .. deleted_header .. " (working)")
+local deleted_row, deleted_preview = pick_diff("D  " .. deleted_header .. " (working)")
+assert(vim.tbl_contains(deleted_preview.content, "+++ /dev/null"))
+assert(vim.tbl_contains(deleted_preview.content, "-before"))
 local deleted_status = fzf_utils.ansi_from_hl("DiffviewStatusDeleted", "D")
 assert(deleted_status ~= "D" and deleted_row:find(deleted_status, 1, true), "Incorrect deleted status color")
 wait_for_diff(deleted_header)
@@ -319,7 +403,7 @@ local function capture_search(label, keys)
       assert(opts.fzf_opts["--ansi"])
       return function()
         enter({ plain })
-      end, candidate, results
+      end, candidate, results, preview_candidate(opts, plain)
     end
   end
   error("Missing result: " .. label)
@@ -327,8 +411,10 @@ end
 
 local function grep_diff(path, kind, side, row, text, keys)
   local label = ("%s:%d (%s) %s"):format(path, row, kind, text)
-  local pick, candidate, results = capture_search(label, keys)
+  local pick, candidate, results, preview = capture_search(label, keys)
   assert(pick, candidate)
+  assert(preview.content[preview.line] == text, "Preview did not focus " .. label)
+  assert(preview.title == path .. " (" .. kind .. ")")
   local colors = fzf_utils.ansi_codes
   local color = side == "a" and colors.red or colors.green
   assert(candidate:find(color(text), 1, true))
@@ -345,11 +431,14 @@ local function grep_diff(path, kind, side, row, text, keys)
     "Failed to jump to " .. label
   )
   assert(vim.api.nvim_get_current_tabpage() == tab)
-  return results
+  return results, preview
 end
 
 vim.api.nvim_set_current_win(view.panel.winid)
-grep_diff(generated_impl, "working", "a", 3, "-removed")
+local _, change_preview = grep_diff(generated_impl, "working", "a", 3, "-removed")
+assert(vim.tbl_contains(change_preview.content, " same"), "Missing unchanged context")
+assert(vim.tbl_contains(change_preview.content, "+new"))
+assert(not vim.tbl_contains(change_preview.content, "-before"), "Preview leaked another file")
 vim.api.nvim_win_set_cursor(0, { 1, 0 })
 local _, no_match = capture_search("", ",ok")
 assert(no_match == "No changed lines matching same")
@@ -377,7 +466,8 @@ end, "signal 15")
 grep_diff(generated_impl, "working", "b", 2, "+new")
 -- Like grep_cword, use ripgrep boundaries even when CSS treats '-' as a keyword character.
 vim.opt_local.iskeyword:append("-")
-local insensitive = grep_diff(generated_impl, "working", "a", 5, "-new-bar", ",ok")
+local insensitive, word_preview = grep_diff(generated_impl, "working", "a", 5, "-new-bar", ",ok")
+assert(vim.deep_equal(word_preview.highlights, { { row = word_preview.line, col = 1, end_col = 4 } }))
 assert(#insensitive == 3, "Expected new, New and new-bar, excluding 中文new")
 for _, candidate in ipairs(insensitive) do
   assert(not candidate:find("中文new", 1, true))
@@ -387,9 +477,42 @@ local sensitive = grep_diff(generated_impl, "working", "a", 2, "-New", ",ok")
 assert(#sensitive == 1)
 -- Visual search matches substrings and literal punctuation without changing registers.
 local register = vim.fn.getreg('"')
+local repeated_chars, chars_preview = grep_diff(generated_impl, "working", "a", 20, "-foo", "20Glv,ok")
+assert(#chars_preview.highlights == 2)
+-- Exercise fzf-lua's real cursor and highlight hook when reusing a preview buffer.
+do
+  local previewer =
+    require("fzf-lua.previewer").new(require("vimrc.plugins.diffview.preview").new(view, function() end), {})
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, chars_preview.content)
+  local win = vim.api.nvim_open_win(buf, false, { relative = "editor", row = 0, col = 0, width = 40, height = 8 })
+  previewer.win = { preview_winid = win, hls = {} }
+  previewer.winopts = { cursorline = true }
+  previewer.preview_bufnr = buf
+  previewer:set_cursor_hl(chars_preview)
+  previewer.bcache:set(chars_preview, buf)
+  previewer.bcache:update_pos(buf, { chars_preview.line, 0 })
+  previewer:set_cursor_hl(word_preview)
+  assert(vim.api.nvim_win_get_cursor(win)[1] == word_preview.line)
+  local ns = vim.api.nvim_get_namespaces()["vimrc.diffview.preview"]
+  local marks = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
+  assert(#marks == 1 and marks[1][2] == word_preview.line - 1 and marks[1][4].hl_group == "IncSearch")
+  vim.bo[buf].bufhidden = "wipe"
+  vim.api.nvim_win_close(win, true)
+end
+local occurrences = vim
+  .iter(repeated_chars)
+  :filter(function(candidate)
+    return fzf_utils.strip_ansi_coloring(candidate):find(":20 (working) -foo", 1, true)
+  end)
+  :totable()
+assert(#occurrences == 1, "Repeated matches duplicated a picker entry")
+vim.api.nvim_win_set_cursor(0, { 2, 0 })
 local partial = grep_diff(generated_impl, "working", "a", 4, "-中文new", "lvl,ok")
 assert(#partial == 4)
-local unicode = grep_diff(generated_impl, "working", "a", 4, "-中文new", "lvh,ok")
+local unicode, unicode_preview = grep_diff(generated_impl, "working", "a", 4, "-中文new", "lvh,ok")
+assert(unicode_preview.highlights[1].end_col == 1 + #"中文")
 assert(#unicode == 1)
 local literal = grep_diff(generated_impl, "working", "a", 6, "-a.b + c", "2jV,ok")
 assert(#literal == 1)
@@ -401,7 +524,11 @@ vim.api.nvim_win_set_cursor(0, { 6, 0 })
 local multiline = grep_diff(generated_impl, "working", "a", 6, "-a.b + c", "Vj,ok")
 assert(#multiline == 1)
 -- "c\nn" also appears across the deletion/addition boundary ("end c" then "new").
-local contiguous = grep_diff(generated_impl, "working", "a", 7, "-axb + c", "j$vj0,ok")
+local contiguous, visual_preview = grep_diff(generated_impl, "working", "a", 7, "-axb + c", "j$vj0,ok")
+assert(vim.deep_equal(visual_preview.highlights, {
+  { row = visual_preview.line, col = 7, end_col = 8 },
+  { row = visual_preview.line + 1, col = 1, end_col = 2 },
+}))
 assert(#contiguous == 1)
 local repeated = grep_diff(generated_impl, "working", "a", 11, "-alpha", "9GVj,ok")
 assert(#repeated == 2)
@@ -484,13 +611,18 @@ wait_for_diff("solo.cpp")
 -- The staged entry has not yet opened its side of the shared index buffer.
 local index = vim.api.nvim_win_get_buf(view.cur_layout.a.id)
 vim.api.nvim_buf_set_lines(index, 0, 0, false, { "unsaved-index" })
+local _, index_preview = pick_diff("solo.cpp (staged)", true)
+assert(vim.tbl_contains(index_preview.content, "+unsaved-index"))
+local _, untracked_preview = pick_diff("zzz new file (working)", true)
+assert(vim.tbl_contains(untracked_preview.content, "+untracked"))
 grep_diff("solo.cpp", "staged", "b", 1, "+unsaved-index")
 assert(vim.api.nvim_get_current_buf() == index and vim.bo[index].modified)
 grep_diff("solo.cpp", "working", "a", 2, "-staged")
 vim.api.nvim_buf_set_lines(index, 0, 1, false, {})
 vim.bo[index].modified = false
 vim.api.nvim_set_current_win(view.panel.winid)
-local staged_row = pick_diff("solo.cpp (staged)")
+local staged_row, staged_preview = pick_diff("solo.cpp (staged)")
+assert(vim.tbl_contains(staged_preview.content, "+staged"))
 assert(staged_row:find(colors.cyan("solo.cpp") .. " " .. colors.green("(staged)"), 1, true))
 assert(
   vim.wait(3000, function()
@@ -498,7 +630,9 @@ assert(
   end),
   "Expected the staged diff for solo.cpp"
 )
-pick_diff("solo.cpp (working)")
+local _, working_preview = pick_diff("solo.cpp (working)")
+assert(working_preview.cache_key ~= staged_preview.cache_key)
+assert(vim.tbl_contains(working_preview.content, "+unstaged"))
 assert(
   vim.wait(3000, function()
     return view.panel.cur_file.kind == "working"
@@ -525,6 +659,8 @@ for _, candidate in ipairs(candidates) do
 end
 
 vim.api.nvim_buf_set_lines(working, 0, -1, false, { "unsaved", "unstaged" })
+local _, unsaved_preview = pick_diff("solo.cpp (working)", true)
+assert(vim.tbl_contains(unsaved_preview.content, "+unsaved"))
 grep_diff("solo.cpp", "working", "a", 1, "-staged")
 grep_diff("solo.cpp", "working", "b", 2, "+unstaged")
 grep_diff("solo.cpp", "working", "b", 1, "+unsaved")
