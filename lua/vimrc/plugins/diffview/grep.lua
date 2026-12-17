@@ -10,6 +10,9 @@ local grep = {}
 ---@field side "a"|"b"
 ---@field row integer
 ---@field text string
+---@field patch string[] Shared by all hits in this file.
+---@field patch_row integer
+---@field highlights? { row: integer, col: integer, end_col: integer }[]
 
 ---@alias DiffviewModifiedBuffers table<integer|string, boolean>
 
@@ -59,7 +62,7 @@ local function get_buffer_diff(entry, modified)
   local left = entry.layout:get_file_for("a")
   local right = entry.layout:get_file_for("b")
   if left and right and (is_modified(left, modified) or is_modified(right, modified)) then
-    return vim.text.diff(buffer_text(left), buffer_text(right), { ctxlen = 0 }) --[[@as string]]
+    return vim.text.diff(buffer_text(left), buffer_text(right), { ctxlen = 3 }) --[[@as string]]
   end
 end
 
@@ -97,12 +100,21 @@ end)
 
 ---@param view DiffView
 ---@param entry FileEntry
-local function diff_command(view, entry)
+---@param single_file boolean
+local function diff_command(view, entry, single_file)
   local cmd = vim.list_extend({}, view.adapter:get_command())
-  vim.list_extend(
-    cmd,
-    { "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-prefix", "-U0" }
-  )
+  vim.list_extend(cmd, {
+    "-c",
+    "core.quotePath=false",
+    "-c",
+    "diff.suppressBlankEmpty=false",
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-prefix",
+    "-U3",
+  })
   if entry.status == "?" then
     vim.list_extend(cmd, { "--no-index", "--", "/dev/null", entry.path })
   else
@@ -116,26 +128,53 @@ local function diff_command(view, entry)
       table.insert(cmd, "-R")
     end
     vim.list_extend(cmd, view.adapter:rev_to_args(entry.revs.a, entry.revs.b))
+    if single_file and entry.status == "R" then
+      -- A rename into its own former path (foo -> foo/main) must not include added siblings.
+      table.insert(cmd, "--diff-filter=R")
+    end
     table.insert(cmd, "--")
-    vim.list_extend(cmd, view.path_args or {})
+    if single_file then
+      -- Literal pathspecs still recurse when a file becomes a directory (or vice versa).
+      for _, path in ipairs({ entry.path, entry.oldpath }) do
+        table.insert(cmd, ":(literal)" .. path)
+        if not vim.startswith(entry.path, path .. "/") and not vim.startswith(entry.oldpath or "", path .. "/") then
+          table.insert(cmd, ":(exclude,literal)" .. path .. "/")
+        end
+      end
+    else
+      vim.list_extend(cmd, view.path_args or {})
+    end
   end
   return cmd
 end
 
 ---@param view DiffView
 ---@param entry FileEntry
----@return string? patch
-local function get_git_diff(view, entry)
-  local result = async.await(run_command(diff_command(view, entry), { cwd = view.adapter.ctx.toplevel }))
+---@param single_file boolean
+---@return string? patch, string? err
+local function get_git_diff(view, entry, single_file)
+  local result = async.await(run_command(diff_command(view, entry, single_file), { cwd = view.adapter.ctx.toplevel }))
   if diffview_lib.get_current_view() ~= view then
     return
+  end
+  if result.signal and result.signal ~= 0 then
+    return nil, "Git diff stopped by signal " .. result.signal
   end
   -- --no-index returns 1 for both differences and inaccessible paths.
   local has_patch = entry.status == "?" and result.code == 1 and result.stdout ~= ""
   if result.code == 0 or has_patch then
     return result.stdout
   end
-  vim.notify(result.stderr, vim.log.levels.ERROR)
+  return nil, result.stderr
+end
+
+-- The file picker also lists entries without text hits (e.g. binary files and renames).
+function grep.file_patch(view, entry)
+  local patch = get_buffer_diff(entry, get_modified_buffers())
+  if patch then
+    return patch
+  end
+  return get_git_diff(view, entry, true)
 end
 
 local function patch_path(line)
@@ -154,15 +193,27 @@ end
 local function parse_patch(patch, hits, source)
   local entry = source.buffer_entry
   local old_row, new_row
+  local lines = {}
 
   local function add_hit(file_entry, side, row, line)
-    hits[#hits + 1] = { entry = file_entry, side = side, row = row, text = line:sub(2):gsub("\r$", "") }
+    hits[#hits + 1] = {
+      entry = file_entry,
+      side = side,
+      row = row,
+      text = line:sub(2),
+      patch = lines,
+      patch_row = #lines,
+    }
   end
 
-  for line in patch:gmatch("([^\n]+)") do
+  for raw in patch:gmatch("([^\n]+)") do
+    local line = raw:gsub("\r$", "")
     if line:match("^diff ") then
       entry, old_row, new_row = nil, nil, nil
-    elseif line:match("^@@ ") then
+      lines = {}
+    end
+    lines[#lines + 1] = line
+    if line:match("^@@ ") then
       old_row, new_row = line:match("^@@ %-(%d+)[^ ]* %+(%d+)")
       old_row, new_row = tonumber(old_row), tonumber(new_row)
     elseif not old_row then
@@ -205,8 +256,11 @@ function grep.collect(view)
   end
 
   for _, group in ipairs(group_git_entries(git_entries)) do
-    local patch = get_git_diff(view, group.representative)
+    local patch, err = get_git_diff(view, group.representative, false)
     if not patch then
+      if err then
+        vim.notify(err, vim.log.levels.ERROR)
+      end
       return
     end
     parse_patch(patch, hits, group)
@@ -218,8 +272,23 @@ end
 ---@field text string
 ---@field pattern string
 
+-- Keep ripgrep's exact byte ranges, including smart case and word boundaries.
+-- Skip the +/- prefix on every preview line.
+local function add_highlights(hit, lines, row, first, last)
+  hit.highlights = hit.highlights or {}
+  local patch_row = hit.patch_row
+  while last > 0 do
+    local len = #lines[row]
+    if first < len then
+      table.insert(hit.highlights, { row = patch_row, col = first + 1, end_col = math.min(last, len) + 1 })
+    end
+    first, last = 0, last - len - 1
+    row, patch_row = row + 1, patch_row + 1
+  end
+end
+
 -- A JSON match can contain multiple starts within the same set of lines.
-local function multiline_hits(output, lines, by_line)
+local function matching_hits(output, lines, by_line)
   local matches = {}
   for record in output:gmatch("[^\n]+") do
     local event = vim.json.decode(record)
@@ -231,7 +300,11 @@ local function multiline_hits(output, lines, by_line)
           start = start + #lines[row] + 1
           row = row + 1
         end
-        matches[#matches + 1] = by_line[row]
+        local hit = by_line[row]
+        add_highlights(hit, lines, row, match.start - start, match["end"] - start)
+        if matches[#matches] ~= hit then
+          matches[#matches + 1] = hit
+        end
       end
     end
   end
@@ -255,10 +328,10 @@ function grep.filter(view, hits, query)
     by_line[#lines] = hit
   end
 
-  local cmd = { "rg", "--no-config", "--no-encoding", "--text", "--smart-case", "--line-number" }
+  local cmd = { "rg", "--no-config", "--no-encoding", "--text", "--smart-case", "--line-number", "--json" }
   local pattern = query.pattern
   if multiline then
-    vim.list_extend(cmd, { "--multiline", "--json" })
+    table.insert(cmd, "--multiline")
     -- Selected blank lines must be empty, including at a change boundary.
     local left = query.text:sub(1, 1) == "\n" and "^" or ""
     local right = query.text:sub(-1) == "\n" and "$" or ""
@@ -280,14 +353,7 @@ function grep.filter(view, hits, query)
     return
   end
 
-  if multiline then
-    return multiline_hits(result.stdout, lines, by_line)
-  end
-  local matches = {}
-  for index in result.stdout:gmatch("(%d+):[^\n]*") do
-    matches[#matches + 1] = hits[tonumber(index)]
-  end
-  return matches
+  return matching_hits(result.stdout, lines, by_line)
 end
 
 return grep

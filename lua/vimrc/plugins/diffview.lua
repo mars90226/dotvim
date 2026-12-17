@@ -30,9 +30,14 @@ local function pick(view, opts)
     candidates[index] = ("%d\t%s"):format(index, opts.format_item(item))
   end
 
+  local function resolve(candidate)
+    local index = candidate and tonumber(candidate:match("^(%d+)\t"))
+    return opts.items[index]
+  end
+
   require("fzf-lua").fzf_exec(candidates, {
     prompt = opts.prompt,
-    previewer = false,
+    previewer = require("vimrc.plugins.diffview.preview").new(view, resolve),
     no_resume = true,
     fzf_opts = {
       ["--ansi"] = true,
@@ -45,8 +50,7 @@ local function pick(view, opts)
       ["alt-g"] = false,
       ["alt-v"] = false,
       enter = function(selected)
-        local index = selected[1] and tonumber(selected[1]:match("^(%d+)\t"))
-        local item = opts.items[index]
+        local item = resolve(selected[1])
         if item and get_diff_view() == view then
           opts.on_pick(item)
         end
