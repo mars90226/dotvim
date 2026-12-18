@@ -9,7 +9,7 @@ local function show_review_base(buf)
     return
   end
   local commit = vim.fn["flog#floggraph#commit#GetByHash"](hash)
-  if not commit.line then
+  if not commit.line or commit.hash ~= hash then
     return
   end
   local refs = vim.split(commit.refs, ", ", { plain = true })

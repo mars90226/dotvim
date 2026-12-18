@@ -26,6 +26,30 @@ function review_base.resolve(git_dir)
   end
 end
 
+local function echo_base(base)
+  local prefix = "worktree/review-base → " .. base.short
+  local width = vim.v.echospace
+  if vim.fn.strdisplaywidth(prefix) > width then
+    prefix = base.short
+  end
+
+  local subject = " " .. base.subject:gsub("\t", " ")
+  local available = width - vim.fn.strdisplaywidth(prefix)
+  if vim.fn.strdisplaywidth(subject) > available then
+    local limit = available - vim.fn.strdisplaywidth("…")
+    if limit <= 1 then
+      subject = ""
+    else
+      local count = limit
+      while vim.fn.strdisplaywidth(vim.fn.strcharpart(subject, 0, count, true)) > limit do
+        count = count - 1
+      end
+      subject = vim.fn.strcharpart(subject, 0, count, true) .. "…"
+    end
+  end
+  vim.api.nvim_echo({ { prefix, "Special" }, { subject } }, false, {})
+end
+
 function review_base.map_jump(jump)
   vim.keymap.set("n", "<Leader>rj", function()
     local base, row = jump()
@@ -35,10 +59,7 @@ function review_base.map_jump(jump)
       vim.notify("Cannot locate worktree/review-base (" .. base.short .. ") in this graph", vim.log.levels.WARN)
     else
       vim.cmd("normal! zvzz")
-      vim.api.nvim_echo({
-        { "worktree/review-base → " .. base.short, "Special" },
-        { " " .. base.subject },
-      }, false, {})
+      echo_base(base)
     end
   end, { buffer = true, desc = "Jump to worktree/review-base" })
 end

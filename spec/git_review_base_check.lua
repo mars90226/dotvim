@@ -55,23 +55,6 @@ local function assert_mappings(filetype)
   assert(mapping.buffer == 1 and mapping.rhs == "<Cmd>Git rbmr<CR>", "Expected a direct buffer-local Git mapping")
 end
 
-local function assert_jump(row, subject)
-  assert(vim.fn.maparg(",rj", "n", false, true).buffer == 1)
-  local start = row == 1 and 2 or 1
-  vim.api.nvim_win_set_cursor(0, { start, 0 })
-  local echo, message = vim.api.nvim_echo, nil
-  vim.api.nvim_echo = function(chunks, ...)
-    message = chunks[1][1] .. chunks[2][1]
-    return echo(chunks, ...)
-  end
-  vim.api.nvim_feedkeys(",rj", "xt", false)
-  vim.api.nvim_echo = echo
-  assert(message and message:match("^worktree/review%-base → [0-9a-f]+ (.*)$") == subject, message)
-  assert(vim.fn.line(".") == row, vim.bo.filetype .. " must jump to the review base")
-  vim.api.nvim_feedkeys(vim.keycode("<C-o>"), "xt", false)
-  assert(vim.fn.line(".") == start, vim.bo.filetype .. " must jump back")
-end
-
 local function assert_no_jump(reason)
   local before = vim.api.nvim_win_get_cursor(0)
   local notify, warning = vim.notify, nil
@@ -147,6 +130,39 @@ git("worktree", "add", "-q", "--detach", linked, head)
 local function linked_git(...)
   return git("-C", linked, ...)
 end
+
+local function assert_jump(row, commit, subject)
+  assert(vim.fn.maparg(",rj", "n", false, true).buffer == 1)
+  local start = row == 1 and 2 or 1
+  vim.api.nvim_win_set_cursor(0, { start, 0 })
+  local echo, message = vim.api.nvim_echo, nil
+  vim.api.nvim_echo = function(chunks, ...)
+    message = ""
+    for _, chunk in ipairs(chunks) do
+      message = message .. chunk[1]
+    end
+    return echo(chunks, ...)
+  end
+  vim.api.nvim_feedkeys(",rj", "xt", false)
+  vim.api.nvim_echo = echo
+  local short = linked_git("rev-parse", "--short", commit)
+  local prefix = "worktree/review-base → " .. short
+  if vim.fn.strdisplaywidth(prefix) > vim.v.echospace then
+    prefix = short
+  end
+  assert(vim.fn.strdisplaywidth(message) <= vim.v.echospace, message)
+  if vim.fn.strdisplaywidth(prefix .. " " .. subject) > vim.v.echospace then
+    assert(vim.startswith(message, prefix .. " ") and vim.endswith(message, "…"), message)
+    local shown = message:sub(#prefix + 2):gsub("…$", "")
+    assert(#shown > 0 and vim.startswith(subject, shown), message)
+  else
+    assert(message == prefix .. " " .. subject, message)
+  end
+  assert(vim.fn.line(".") == row, vim.bo.filetype .. " must jump to the review base")
+  vim.api.nvim_feedkeys(vim.keycode("<C-o>"), "xt", false)
+  assert(vim.fn.line(".") == start, vim.bo.filetype .. " must jump back")
+end
+
 local subdir = linked .. "/nested"
 vim.fn.mkdir(subdir, "p")
 vim.cmd.tabnew()
@@ -175,7 +191,7 @@ local function assert_flog_label(commit)
   assert(marks[1][4].virt_text[1][1] == " (worktree/review-base)")
 end
 assert_flog_label(base)
-assert_jump(graph_commit(base).line, "base")
+assert_jump(graph_commit(base).line, base, "base")
 local base_refs = graph_commit(base).refs
 assert(base_refs:find("review-fixture-tag", 1, true), "Flog must continue to show tags")
 assert(base_refs:find("refs/custom/visible", 1, true), "Flog must preserve custom Git decorations")
@@ -193,7 +209,8 @@ for _, name in ipairs({ "review_from_base", "review_unique", "rebase_from_base" 
   pinned[name] = prompt
 end
 linked_git("update-ref", review_base, head)
-linked_git("commit", "-qm", "new head", "--allow-empty")
+local long_subject = ("長標題"):rep(24)
+linked_git("commit", "-qm", long_subject, "--allow-empty")
 local next_head = linked_git("rev-parse", "HEAD")
 for name, prompt in pairs(pinned) do
   assert(context:render({ prompt = name }) == prompt, name .. " must preserve the already rendered review scope")
@@ -203,11 +220,13 @@ for name, prompt in pairs(pinned) do
 end
 linked_git("update-ref", review_base, next_head)
 assert_no_jump(linked_git("rev-parse", "--short", next_head))
+local flog_ns = assert(vim.api.nvim_get_namespaces().vimrc_flog_review_base)
+assert(#vim.api.nvim_buf_get_extmarks(0, flog_ns, 0, -1, {}) == 0, "Missing base must not label the last commit")
 linked_git("update-ref", review_base, head)
-assert_jump(graph_commit(head).line, "head")
+assert_jump(graph_commit(head).line, head, "head")
 vim.api.nvim_feedkeys("u", "xt", false)
 assert_flog_label(head)
-assert_jump(graph_commit(head).line, "head")
+assert_jump(graph_commit(head).line, head, "head")
 local function open_gv(cwd, args)
   vim.cmd.tabedit(vim.fn.fnameescape(cwd .. "/README"))
   vim.cmd.lcd(vim.fn.fnameescape(cwd))
@@ -235,12 +254,12 @@ assert_gv_label(head)
 linked_git("update-ref", review_base, base)
 local gv_buf = open_gv(linked)
 local line = assert_gv_label(base)
-assert_jump(gv_marks()[1][2] + 1, "base")
+assert_jump(gv_marks()[1][2] + 1, base, "base")
 assert(line:find("refs/custom/visible", 1, true), "GV must preserve custom Git decorations")
 assert(not line:find("review-fixture-hidden", 1, true), "GV must preserve Git decoration exclusions")
 
 linked_git("update-ref", review_base, next_head)
-assert_jump(1, "new head")
+assert_jump(1, next_head, long_subject)
 assert(open_gv(linked) == gv_buf, "Expected GV to reuse the linked worktree buffer")
 assert_gv_label(next_head)
 
@@ -254,7 +273,10 @@ assert(#gv_marks() == 0, "GV must omit the label when the base is filtered out")
 linked_git("update-ref", review_base, next_head)
 git("config", "--fixed-value", "--unset-all", "log.excludeDecoration", review_base)
 open_gv(linked, " --decorate=full")
-assert_jump(1, "new head")
+local columns = vim.o.columns
+vim.o.columns = 36
+assert_jump(1, next_head, long_subject)
+vim.o.columns = columns
 assert(#gv_marks() == 0, "GV must not duplicate a native review base decoration")
 assert(vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]:find("worktree/review-base", 1, true))
 
@@ -277,7 +299,7 @@ linked_git("commit", "-qam", "leave the quoted row in diff context")
 open_gv(linked, " --patch")
 assert(assert_gv_label(misleading_base):find("label-like subject", 1, true), "GV must label the commit header")
 local patch_row = vim.fn.search("\\V+" .. patch_text, "nw")
-assert_jump(gv_marks()[1][2] + 1, "(worktree/review-base) label-like subject")
+assert_jump(gv_marks()[1][2] + 1, misleading_base, "(worktree/review-base) label-like subject")
 assert(patch_row > 0 and gv_marks()[1][2] + 1 ~= patch_row, "GV must skip the lookalike patch line")
 local context_row = vim.fn.search("\\V|  * " .. patch_text, "nw")
 assert(context_row > 0 and gv_marks()[1][2] + 1 ~= context_row, "GV must skip lookalike diff context")
