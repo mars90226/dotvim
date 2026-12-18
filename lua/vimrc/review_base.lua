@@ -26,28 +26,34 @@ function review_base.resolve(git_dir)
   end
 end
 
+local function fit_text(text, width)
+  if width <= 0 then
+    return ""
+  end
+  if vim.fn.strdisplaywidth(text) <= width then
+    return text
+  end
+  local limit = width - vim.fn.strdisplaywidth("…")
+  if limit <= 0 then
+    return ""
+  end
+  local count = limit
+  while vim.fn.strdisplaywidth(vim.fn.strcharpart(text, 0, count, true)) > limit do
+    count = count - 1
+  end
+  return vim.fn.strcharpart(text, 0, count, true) .. "…"
+end
+
 local function echo_base(base)
   local prefix = "worktree/review-base → " .. base.short
   local width = vim.v.echospace
   if vim.fn.strdisplaywidth(prefix) > width then
-    prefix = base.short
+    prefix = fit_text(base.short, width)
   end
 
-  local subject = " " .. base.subject:gsub("\t", " ")
-  local available = width - vim.fn.strdisplaywidth(prefix)
-  if vim.fn.strdisplaywidth(subject) > available then
-    local limit = available - vim.fn.strdisplaywidth("…")
-    if limit <= 1 then
-      subject = ""
-    else
-      local count = limit
-      while vim.fn.strdisplaywidth(vim.fn.strcharpart(subject, 0, count, true)) > limit do
-        count = count - 1
-      end
-      subject = vim.fn.strcharpart(subject, 0, count, true) .. "…"
-    end
-  end
-  vim.api.nvim_echo({ { prefix, "Special" }, { subject } }, false, {})
+  local available = width - vim.fn.strdisplaywidth(prefix) - 1
+  local subject = fit_text(base.subject:gsub("\t", " "), available)
+  vim.api.nvim_echo({ { prefix, "Special" }, { subject ~= "" and " " .. subject or "" } }, false, {})
 end
 
 function review_base.map_jump(jump)

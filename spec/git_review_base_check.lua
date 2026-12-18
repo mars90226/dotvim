@@ -131,10 +131,14 @@ local function linked_git(...)
   return git("-C", linked, ...)
 end
 
-local function assert_jump(row, commit, subject)
+local function assert_jump(row, commit, subject, check_center)
   assert(vim.fn.maparg(",rj", "n", false, true).buffer == 1)
-  local start = row == 1 and 2 or 1
+  local start = check_center and row - 1 or (row == 1 and 2 or 1)
   vim.api.nvim_win_set_cursor(0, { start, 0 })
+  if check_center then
+    vim.cmd("resize 9")
+    vim.cmd("normal! zt")
+  end
   local echo, message = vim.api.nvim_echo, nil
   vim.api.nvim_echo = function(chunks, ...)
     message = ""
@@ -151,7 +155,9 @@ local function assert_jump(row, commit, subject)
     prefix = short
   end
   assert(vim.fn.strdisplaywidth(message) <= vim.v.echospace, message)
-  if vim.fn.strdisplaywidth(prefix .. " " .. subject) > vim.v.echospace then
+  if #short > vim.v.echospace then
+    assert(message == short:sub(1, vim.v.echospace - 1) .. "…", message)
+  elseif vim.fn.strdisplaywidth(prefix .. " " .. subject) > vim.v.echospace then
     assert(vim.startswith(message, prefix .. " ") and vim.endswith(message, "…"), message)
     local shown = message:sub(#prefix + 2):gsub("…$", "")
     assert(#shown > 0 and vim.startswith(subject, shown), message)
@@ -159,6 +165,9 @@ local function assert_jump(row, commit, subject)
     assert(message == prefix .. " " .. subject, message)
   end
   assert(vim.fn.line(".") == row, vim.bo.filetype .. " must jump to the review base")
+  if check_center then
+    assert(vim.fn.winline() == 5, vim.bo.filetype .. " did not center the target: " .. vim.fn.winline())
+  end
   vim.api.nvim_feedkeys(vim.keycode("<C-o>"), "xt", false)
   assert(vim.fn.line(".") == start, vim.bo.filetype .. " must jump back")
 end
@@ -338,5 +347,31 @@ vim.cmd.lcd(vim.fn.fnameescape(linked))
 vim.cmd("Flog -patch")
 assert_flog_label(misleading_base)
 assert(vim.fn.search("\\V+" .. patch_text, "nw") > 0, "Flog fixture must show the misleading patch line")
+
+for i = 1, 15 do
+  linked_git("commit", "--allow-empty", "-qm", "center " .. i)
+end
+local middle = linked_git("rev-parse", "HEAD~7")
+linked_git("update-ref", review_base, middle)
+open_gv(linked)
+assert_gv_label(middle)
+assert_jump(gv_marks()[1][2] + 1, middle, "center 8", true)
+
+vim.cmd.tabedit(vim.fn.fnameescape(linked .. "/README"))
+vim.cmd.lcd(vim.fn.fnameescape(linked))
+vim.cmd("Flog -- --abbrev=12")
+local graph_hash = linked_git("rev-parse", "--short=12", middle)
+local target = vim.fn["flog#floggraph#commit#GetByHash"](graph_hash)
+assert(target.hash == graph_hash)
+local marks = vim.api.nvim_buf_get_extmarks(0, flog_ns, 0, -1, {})
+assert(#marks == 1 and marks[1][2] + 1 == target.line, "Flog must label the 12-digit hash")
+assert_jump(target.line, middle, "center 8", true)
+
+git("config", "core.abbrev", "no")
+vim.o.columns = 36
+assert_jump(target.line, middle, "center 8")
+open_gv(linked, " --abbrev=12")
+assert_jump(gv_marks()[1][2] + 1, middle, "center 8")
+vim.o.columns = columns
 
 print("PASS: Review mappings, Flog and GV review base labels, DiffviewReview range and Sidekick prompts")

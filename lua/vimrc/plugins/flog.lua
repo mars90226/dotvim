@@ -21,19 +21,42 @@ local function show_review_base(buf)
   })
 end
 
+local function graph_hash(base, git_dir)
+  local index = vim.fn["flog#floggraph#commit#GetIndexByHash"]
+  if index(base.short) >= 0 then
+    return base.short
+  end
+
+  -- Flog can use --abbrev independently of the repository default.
+  for length = #base.hash, 4, -1 do
+    local hash = base.hash:sub(1, length)
+    if index(hash) >= 0 then
+      if length >= #base.short then
+        return hash
+      end
+      -- A shorter prefix in an old graph may have become ambiguous.
+      local args = { "git", "--git-dir", git_dir, "rev-parse", "--verify", hash }
+      local result = vim.system(args, { text = true }):wait()
+      if result.code == 0 and vim.trim(result.stdout) == base.hash then
+        return hash
+      end
+      return
+    end
+  end
+end
+
 local function refresh_review_base(buf)
   local git_dir = vim.fn["flog#backend#GetGitDir"]()
   local base = require("vimrc.review_base").resolve(git_dir)
-  vim.b[buf].flog_review_base_hash = base and base.short
+  local hash = base and graph_hash(base, git_dir)
+  vim.b[buf].flog_review_base_hash = hash
   show_review_base(buf)
-  return base
+  return base, hash
 end
 
 function flog.jump_to_review_base()
-  local base = refresh_review_base(vim.api.nvim_get_current_buf())
-  if base then
-    return base, vim.fn["flog#floggraph#nav#JumpToCommit"](base.short)[1]
-  end
+  local base, hash = refresh_review_base(vim.api.nvim_get_current_buf())
+  return base, hash and vim.fn["flog#floggraph#nav#JumpToCommit"](hash)[1]
 end
 
 function flog.setup_review_base_label()
