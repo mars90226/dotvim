@@ -97,71 +97,63 @@ local function header_decorations(line, base, suffixes)
   end
 end
 
-function gv.show_review_base()
+local function refresh_review_base(indicators)
   local buf = vim.api.nvim_get_current_buf()
   vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
-  -- Custom indicators can reuse standard markers, making the displayed hunk ambiguous.
-  if custom_indicators then
-    return
-  end
   local git_dir = vim.fn.FugitiveGitDir()
-  if git_dir == "" then
-    return
-  end
-
-  local args = {
-    "git",
-    "--git-dir",
-    git_dir,
-    "show",
-    "--no-patch",
-    "--no-notes",
-    "--no-show-signature",
-    "--format=%H%n%s%n%s (%an)",
-    "refs/worktree/review-base",
-  }
-  local result = vim.system(args, { text = true }):wait()
-  if result.code ~= 0 then
-    return
-  end
-  local base, subject, summary = vim.trim(result.stdout):match("^([0-9a-f]+)\n([^\n]*)\n(.+)$")
-  if not base then
-    return
+  local base = require("vimrc.review_base").resolve(git_dir)
+  -- Custom indicators can reuse standard markers, making the displayed hunk ambiguous.
+  if not base or indicators then
+    return base
   end
 
   -- Recognize the default header and a custom header that keeps the subject but omits the author.
-  local suffixes = { " " .. summary, " " .. subject }
+  local suffixes = { " " .. base.summary, " " .. base.subject }
   local column, parents, remaining = 1, 1, 0
   for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
     if remaining > 0 then
       local cost = hunk_line_cost(line, column, parents)
       if not cost or cost > remaining then
-        return -- An unknown diff format cannot safely establish the next commit boundary.
+        return base -- An unknown diff format cannot safely establish the next commit boundary.
       end
       remaining = remaining - cost
     else
       local graph, marker, ranges = line:match("^([ |/\\_.%-]*)(@@+) ([^@]+) %2")
       if marker then
-        if custom_indicators == nil then
-          return -- Without the original arguments, the hunk indicators are unknown.
+        if indicators == nil then
+          return base -- Without the original arguments, the hunk indicators are unknown.
         end
         column, parents = #graph + 1, #marker - 1
         for count in ranges:gmatch("[+-]%d+(,?%d*)") do
           remaining = remaining + (tonumber(count:sub(2)) or 1)
         end
       else
-        local decorations = header_decorations(line, base, suffixes)
+        local decorations = header_decorations(line, base.hash, suffixes)
         if decorations then
           if not has_review_base_ref(decorations) then
             vim.api.nvim_buf_set_extmark(buf, namespace, row - 1, 0, {
               virt_text = { { " (worktree/review-base)", "Special" } },
             })
           end
-          return
+          return base, row
         end
       end
     end
   end
+  return base
+end
+
+function gv.show_review_base()
+  vim.b.gv_review_base_indicators = custom_indicators
+  refresh_review_base(custom_indicators)
+end
+
+function gv.jump_to_review_base()
+  local base, row = refresh_review_base(vim.b.gv_review_base_indicators)
+  if row then
+    vim.cmd("normal! " .. row .. "G0")
+  end
+  return base, row
 end
 
 return gv
