@@ -138,7 +138,8 @@ function! s:sync_exit(state, Exit, code) abort
 endfunction
 
 " Popup jobs are asynchronous in newer fzf plugins. Keep value-returning
-" helpers synchronous for expression mappings and LuaSnip function nodes.
+" helpers synchronous for LuaSnip function nodes and non-expr input mappings.
+" Use fzf.map_input() for mappings to avoid holding textlock during wait().
 function! vimrc#fzf#call_sync(Func, args, options_index) abort
   let state = {'done': 0}
   let args = copy(a:args)
@@ -149,6 +150,7 @@ function! vimrc#fzf#call_sync(Func, args, options_index) abort
   " A terminal fallback needs the input loop to run before fzf can exit.
   " Preserve its asynchronous behavior instead of blocking terminal input.
   if !state.done && &buftype ==# 'terminal' && &filetype ==# 'fzf'
+    call vimrc#utility#warn('fzf could not open a tmux popup. The selection will not be inserted.')
     return result
   endif
   " The exit hook runs before the sink, but wait() resumes only after the

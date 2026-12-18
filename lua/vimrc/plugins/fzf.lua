@@ -301,6 +301,33 @@ fzf.setup_command = function()
   -- stylua: ignore end
 end
 
+-- Keep these mappings non-expr. Neovim holds textlock throughout <expr>
+-- evaluation (:help :map-expression). While call_sync() waits for fzf,
+-- wait() runs scheduled callbacks, so even a GitLab or Diffview redraw
+-- that writes to another buffer can fail with E565.
+fzf.map_input = function(modes, lhs, picker, desc, ...)
+  local args = { ... }
+  vim.keymap.set(modes, lhs, function()
+    if (vim.env.TMUX or "") == "" then
+      vim.notify("fzf input completion requires tmux", vim.log.levels.WARN)
+      return
+    end
+
+    local win, buf, mode = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf(), vim.fn.mode()
+    local value = vim.fn[picker](unpack(args))
+    if value == "" then
+      return
+    end
+    if win ~= vim.api.nvim_get_current_win() or buf ~= vim.api.nvim_get_current_buf() or mode ~= vim.fn.mode() then
+      vim.notify("fzf input target changed. Selection discarded.", vim.log.levels.WARN)
+      return
+    end
+
+    -- Keep dot-repeat and queued input in order. Quote control bytes with Ctrl-V.
+    vim.api.nvim_feedkeys(value:gsub("%c", "\022%0"), "in", true)
+  end, { desc = desc })
+end
+
 fzf.setup_mapping = function()
   -- TODO: Add key mapping description
   local fzf_prefix = [[<Space>z]]
@@ -322,13 +349,13 @@ fzf.setup_mapping = function()
   -- <C-J> is <NL>
   vim.keymap.set("i", [[<C-X><C-L>]], [[<Plug>(fzf-complete-line)]], { remap = true })
   vim.keymap.set("i", [[<C-X><C-D>]], [[fzf#vim#complete#path('fd -t d --strip-cwd-prefix')]], { expr = true })
-  vim.keymap.set("i", [[<M-x><M-p>]], [[vimrc#fzf#chinese#punctuations_in_insert_mode()]],     { expr = true })
+  fzf.map_input("i", "<M-x><M-p>", "vimrc#fzf#chinese#punctuations_in_insert_mode", "Fill Chinese punctuation")
 
   -- Alternative key mapping for those key mappings that are hard to type in ergonomic keyboard.
   -- Insert mode completion
   vim.keymap.set("i", [[<M-x><M-w>]], [[<Plug>(fzf-complete-word)]], { remap = true })
   vim.keymap.set("i", [[<M-x><M-e>]], [[<Plug>(fzf-complete-line)]], { remap = true })
-  vim.keymap.set("i", [[<M-x><M-c>]], [[vimrc#fzf#chinese#punctuations_in_insert_mode()]],     { expr = true })
+  fzf.map_input("i", "<M-x><M-c>", "vimrc#fzf#chinese#punctuations_in_insert_mode", "Fill Chinese punctuation")
 
   -- TODO: Add meta complete mode for those key mappings that are hard to type in ergonomic keyboard.
   -- Currently, don't know how to do it as `vim.ui.select` is asychronous and fzf complete function

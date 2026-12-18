@@ -246,18 +246,15 @@ local function setup_insert_mappings()
 end
 
 local function setup_shared_input_mappings()
+  local map_fzf = require("vimrc.plugins.fzf").map_input
+
   map({ "c", "i" }, "<C-G><C-G>", "<C-G>", { desc = "Insert <C-G>" })
-  map({ "c", "i" }, "<C-G><C-F>", "vimrc#fzf#files_in_commandline()", { expr = true, desc = "Fill files" })
+  map_fzf({ "c", "i" }, "<C-G><C-F>", "vimrc#fzf#files_in_commandline", "Fill files")
 
   -- xterm can send the same key code for <BS> and <C-H>.
-  map({ "c", "i" }, "<C-G><BS>", "vimrc#fzf#mru#mru_in_commandline()", { expr = true, desc = "Fill MRU" })
-  map({ "c", "i" }, "<C-G><C-H>", "vimrc#fzf#mru#mru_in_commandline()", { expr = true, desc = "Fill MRU" })
-  map(
-    { "c", "i" },
-    "<C-G><C-M>",
-    "vimrc#fzf#mru#directory_mru_in_commandline()",
-    { expr = true, desc = "Fill directory MRU" }
-  )
+  map_fzf({ "c", "i" }, "<C-G><BS>", "vimrc#fzf#mru#mru_in_commandline", "Fill MRU")
+  map_fzf({ "c", "i" }, "<C-G><C-H>", "vimrc#fzf#mru#mru_in_commandline", "Fill MRU")
+  map_fzf({ "c", "i" }, "<C-G><C-M>", "vimrc#fzf#mru#directory_mru_in_commandline", "Fill directory MRU")
 
   map(
     { "c", "i" },
@@ -265,7 +262,7 @@ local function setup_shared_input_mappings()
     "vimrc#rg#current_type_option()",
     { expr = true, desc = "Fill current type option for ripgrep" }
   )
-  map({ "c", "i" }, "<C-G><C-L>", "vimrc#rg#types_in_commandline()", { expr = true, desc = "Fill types for ripgrep" })
+  map_fzf({ "c", "i" }, "<C-G><C-L>", "vimrc#rg#types_in_commandline", "Fill types for ripgrep")
 
   -- TODO: Use one key to invoke fzf and expand to different filenames
   map({ "c", "i" }, "<C-G><C-^>", [[expand('%:t')]], { expr = true, desc = "Expand filename" })
@@ -276,27 +273,12 @@ local function setup_shared_input_mappings()
   map({ "c", "i" }, "<C-G><C-R>", [[expand('%:h')]], { expr = true, desc = "Expand buffer folder" })
 
   map({ "c", "i" }, "<C-G><C-Y>", "vimrc#fugitive#commit_sha()", { expr = true, desc = "Fill commit sha" })
-  map(
-    { "c", "i" },
-    "<C-G><C-I>",
-    [[vimrc#fzf#git#commits_in_commandline(0, [])]],
-    { expr = true, desc = "Fill commits" }
-  )
-  map(
-    { "c", "i" },
-    "<C-G><C-O>",
-    [[vimrc#fzf#git#commits_in_commandline(1, [])]],
-    { expr = true, desc = "Fill buffer commits" }
-  )
+  map_fzf({ "c", "i" }, "<C-G><C-I>", "vimrc#fzf#git#commits_in_commandline", "Fill commits", 0, {})
+  map_fzf({ "c", "i" }, "<C-G><C-O>", "vimrc#fzf#git#commits_in_commandline", "Fill buffer commits", 1, {})
   map({ "c", "i" }, "<C-X>b", "vimrc#git#get_current_branch()", { expr = true, desc = "Fill current branch" })
-  map({ "c", "i" }, "<C-G><C-B>", "vimrc#fzf#git#branches_in_commandline()", { expr = true, desc = "Fill branches" })
-  map({ "c", "i" }, "<C-G><C-T>", "vimrc#fzf#git#tags_in_commandline()", { expr = true, desc = "Fill tags" })
-  map(
-    { "c", "i" },
-    "<C-G><C-X>",
-    "vimrc#fzf#git#diff_files_in_commandline()",
-    { expr = true, desc = "Fill diff files" }
-  )
+  map_fzf({ "c", "i" }, "<C-G><C-B>", "vimrc#fzf#git#branches_in_commandline", "Fill branches")
+  map_fzf({ "c", "i" }, "<C-G><C-T>", "vimrc#fzf#git#tags_in_commandline", "Fill tags")
+  map_fzf({ "c", "i" }, "<C-G><C-X>", "vimrc#fzf#git#diff_files_in_commandline", "Fill diff files")
   map({ "c", "i" }, "<C-G><C-E>", "vimrc#git#get_email()", { expr = true, desc = "Fill git email" })
 
   map({ "c", "i" }, "<C-G>4", [[<C-R>=fnamemodify(@", ':p')<CR>]], { desc = "Insert register content with full path" })
@@ -310,12 +292,7 @@ local function setup_shared_input_mappings()
   map({ "c", "i" }, "<C-G>r", [[<C-R>=fnamemodify(@", ':h')<CR>]], { desc = "Insert register content folder" })
 
   map({ "c", "i" }, "<C-G>D", [[<C-R>=systemlist('env LC_ALL=C date +"%Y/%m/%d"')[0]<CR>]], { desc = "Insert date" })
-  map(
-    { "c", "i" },
-    "<C-X><C-X>",
-    "vimrc#fzf#shell_outputs_in_commandline()",
-    { expr = true, desc = "Insert shell output" }
-  )
+  map_fzf({ "c", "i" }, "<C-X><C-X>", "vimrc#fzf#shell_outputs_in_commandline", "Insert shell output")
 end
 
 local function setup_cmdline_mappings()
