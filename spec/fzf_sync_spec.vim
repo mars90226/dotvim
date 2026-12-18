@@ -65,6 +65,7 @@ call vimrc#fzf#call_sync(function('s:terminal_runner'), [{
       \ 'sink': function('s:sink', [s:results])}], 0)
 call assert_equal([], s:codes, 'terminal fallback must not wait for exit')
 call assert_equal('terminal', &buftype)
+call assert_match('fzf could not open a tmux popup', execute('messages'))
 call assert_equal(0, wait(1000, { -> !empty(s:codes) }, 10))
 call assert_equal([130], s:codes)
 call assert_equal([], s:results)
@@ -103,6 +104,100 @@ for s:helper in s:helpers
     call assert_equal(s:code == 0 ? s:helper[3] : '', call(s:helper[0], s:helper[1]), s:helper[0])
   endfor
 endfor
+
+try
+  lua require("core.mapping").setup_mapping()
+  lua require("vimrc.plugins.fzf").setup_mapping()
+catch
+  echomsg v:exception
+  cquit
+endtry
+
+" Background callbacks must be able to redraw another buffer while fzf waits.
+let s:tmux = getenv('TMUX')
+let $TMUX = 'fixture'
+let s:panel = nvim_create_buf(v:false, v:true)
+function! s:refresh(timer) abort
+  call nvim_buf_set_lines(s:panel, 0, -1, v:false, ['updated'])
+endfunction
+
+cnoremap <F6> <Cmd>let g:fzf_test_line = getcmdline()<CR>
+let g:fzf_test_selection = '路 徑'
+for g:fzf_test_code in [0, 130]
+  let s:expected = g:fzf_test_code == 0 ? '前路 徑!後' : '前!後'
+  for s:mode in ['i', ':']
+    call nvim_buf_set_lines(s:panel, 0, -1, v:false, ['pending'])
+    call timer_start(1, function('s:refresh'))
+    let s:end = s:mode == 'i' ? "\<Esc>" : "\<F6>\<C-C>"
+    call feedkeys(s:mode . "前後\<Left>\<C-G>\<C-F>!" . s:end, 'xt')
+    call assert_equal(['updated'], getbufline(s:panel, 1))
+    call assert_equal(s:expected, s:mode == 'i' ? getline(1) : g:fzf_test_line)
+    %delete _
+  endfor
+endfor
+cunmap <F6>
+unlet g:fzf_test_line
+let g:fzf_test_code = 0
+let g:fzf_test_selection = "a\tb"
+call feedkeys("A[\<C-G>\<C-F>]\<Esc>", 'xt')
+let g:fzf_test_selection = 'must not reopen'
+call feedkeys('.', 'xt')
+call assert_equal("[a\tb][a\tb]", getline(1))
+%delete _
+let g:fzf_test_selection = "comma\t，"
+for s:keys in ["\<M-x>\<M-p>", "\<M-x>\<M-c>"]
+  call feedkeys('i字' . s:keys . "文\<Esc>", 'xt')
+  call assert_equal('字，文', getline(1), keytrans(s:keys))
+  enew!
+endfor
+
+" Never send the selection to a different input target after a background callback.
+lua _G.fzf_test_notify = vim.notify
+try
+  lua << EOF
+local warnings = {}
+vim.notify = function(message, level)
+  table.insert(warnings, { message, level })
+end
+local source = vim.api.nvim_get_current_buf()
+local other = vim.api.nvim_create_buf(false, true)
+vim.g.fzf_test_selection = "selected"
+vim.defer_fn(function() vim.api.nvim_set_current_buf(other) end, 2)
+vim.fn.feedkeys(vim.keycode("i<C-G><C-F><Esc>"), "xt")
+vim.fn.assert_equal(other, vim.api.nvim_get_current_buf())
+vim.fn.assert_equal("", vim.api.nvim_get_current_line())
+vim.api.nvim_set_current_buf(source)
+vim.fn.assert_equal("", vim.api.nvim_get_current_line())
+
+-- Only the window changes when two splits show the same buffer.
+local original_win = vim.api.nvim_get_current_win()
+vim.cmd.split()
+local split = vim.api.nvim_get_current_win()
+vim.defer_fn(function() vim.api.nvim_set_current_win(original_win) end, 2)
+vim.fn.feedkeys(vim.keycode("i<C-G><C-F><Esc>"), "xt")
+vim.fn.assert_equal(original_win, vim.api.nvim_get_current_win())
+vim.fn.assert_equal(source, vim.api.nvim_get_current_buf())
+vim.fn.assert_equal("", vim.api.nvim_get_current_line())
+vim.api.nvim_win_close(split, true)
+
+-- Without tmux the picker would return before its sink runs.
+vim.env.TMUX = nil
+vim.g.fzf_test_file_calls = {}
+vim.fn.feedkeys(vim.keycode("i<C-G><C-F><Esc>"), "xt")
+vim.fn.assert_equal(0, #vim.g.fzf_test_file_calls)
+vim.fn.assert_equal({
+  { "fzf input target changed. Selection discarded.", vim.log.levels.WARN },
+  { "fzf input target changed. Selection discarded.", vim.log.levels.WARN },
+  { "fzf input completion requires tmux", vim.log.levels.WARN },
+}, warnings)
+EOF
+catch
+  call assert_report(v:exception)
+finally
+  lua vim.notify, _G.fzf_test_notify = _G.fzf_test_notify, nil
+  unlet! g:fzf_test_file_calls
+  call setenv('TMUX', s:tmux)
+endtry
 
 " Commit pickers reserve Ctrl-S for sorting.
 let g:fzf_action = {'ctrl-s': 'split', 'ctrl-x': 'split', 'ctrl-v': 'vsplit'}
