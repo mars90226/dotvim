@@ -374,4 +374,51 @@ open_gv(linked, " --abbrev=12")
 assert_jump(gv_marks()[1][2] + 1, middle, "center 8")
 vim.o.columns = columns
 
+-- Fixed dates yield two sibling commits with the same 4282 prefix, author and subject.
+local stale = vim.fn.tempname()
+git("init", "-q", "--object-format=sha1", stale)
+local tree = git("-C", stale, "write-tree")
+local function fixture_commit(timestamp, ...)
+  local date = timestamp .. " +0000"
+  local result = system({ "git", "commit-tree", tree, "-m", "fixture", ... }, {
+    cwd = stale,
+    text = true,
+    env = {
+      GIT_AUTHOR_NAME = "Test",
+      GIT_COMMITTER_NAME = "Test",
+      GIT_AUTHOR_EMAIL = "test@example.invalid",
+      GIT_COMMITTER_EMAIL = "test@example.invalid",
+      GIT_AUTHOR_DATE = date,
+      GIT_COMMITTER_DATE = date,
+    },
+  }):wait()
+  assert(result.code == 0, result.stderr)
+  return vim.trim(result.stdout)
+end
+local parent = fixture_commit(1700000000)
+local old = fixture_commit(1700000105, "-p", parent)
+git("-C", stale, "update-ref", "HEAD", old)
+git("-C", stale, "update-ref", review_base, old)
+assert(git("-C", stale, "rev-parse", "--short=4", old) == "4282")
+open_gv(stale, " --abbrev=4")
+assert_gv_label(old)
+local gv_win = vim.api.nvim_get_current_win()
+vim.cmd.tabedit(vim.fn.fnameescape(stale .. "/README"))
+vim.cmd.lcd(vim.fn.fnameescape(stale))
+vim.cmd("Flog -- --abbrev=4")
+assert(#vim.api.nvim_buf_get_extmarks(0, flog_ns, 0, -1, {}) == 1)
+
+local new = fixture_commit(1700000234, "-p", parent)
+assert(new ~= old and new:sub(1, 4) == "4282")
+git("-C", stale, "update-ref", review_base, new)
+local expected = git("-C", stale, "rev-parse", "--short", new)
+local function assert_stale_graph(ns)
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  assert_no_jump(expected)
+  assert(#vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {}) == 0, "Ambiguous SHA must not retain a label")
+end
+assert_stale_graph(flog_ns)
+vim.api.nvim_set_current_win(gv_win)
+assert_stale_graph(gv_ns)
+
 print("PASS: Review mappings, Flog and GV review base labels, DiffviewReview range and Sidekick prompts")

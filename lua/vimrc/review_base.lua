@@ -26,6 +26,19 @@ function review_base.resolve(git_dir)
   end
 end
 
+function review_base.matches_hash(base, hash, git_dir)
+  if not vim.startswith(base.hash, hash) or #hash < 4 then
+    return false
+  end
+  if #hash >= #base.short then
+    return true
+  end
+  -- An older graph may predate another object with the same abbreviated ID.
+  local args = { "git", "--git-dir", git_dir, "rev-parse", "--disambiguate=" .. hash }
+  local result = vim.system(args, { text = true }):wait()
+  return result.code == 0 and vim.trim(result.stdout) == base.hash
+end
+
 local function fit_text(text, width)
   if width <= 0 then
     return ""

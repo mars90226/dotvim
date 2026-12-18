@@ -1,4 +1,5 @@
 local gv = {}
+local review_base = require("vimrc.review_base")
 local namespace = vim.api.nvim_create_namespace("vimrc_gv_review_base")
 local custom_indicators
 
@@ -91,7 +92,7 @@ local function header_decorations(line, base, suffixes)
     if rest:sub(-#suffix) == suffix then
       local decorations = rest:sub(1, -#suffix - 1)
       if decorations == "" or decorations:match("^ %(.*%)$") then
-        return decorations
+        return decorations, sha
       end
     end
   end
@@ -101,7 +102,7 @@ local function refresh_review_base(indicators)
   local buf = vim.api.nvim_get_current_buf()
   vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
   local git_dir = vim.fn.FugitiveGitDir()
-  local base = require("vimrc.review_base").resolve(git_dir)
+  local base = review_base.resolve(git_dir)
   -- Custom indicators can reuse standard markers, making the displayed hunk ambiguous.
   if not base or indicators then
     return base
@@ -128,8 +129,8 @@ local function refresh_review_base(indicators)
           remaining = remaining + (tonumber(count:sub(2)) or 1)
         end
       else
-        local decorations = header_decorations(line, base.hash, suffixes)
-        if decorations then
+        local decorations, hash = header_decorations(line, base.hash, suffixes)
+        if decorations and review_base.matches_hash(base, hash, git_dir) then
           if not has_review_base_ref(decorations) then
             vim.api.nvim_buf_set_extmark(buf, namespace, row - 1, 0, {
               virt_text = { { " (worktree/review-base)", "Special" } },

@@ -1,4 +1,5 @@
 local flog = {}
+local review_base = require("vimrc.review_base")
 
 local namespace = vim.api.nvim_create_namespace("vimrc_flog_review_base")
 
@@ -31,13 +32,7 @@ local function graph_hash(base, git_dir)
   for length = #base.hash, 4, -1 do
     local hash = base.hash:sub(1, length)
     if index(hash) >= 0 then
-      if length >= #base.short then
-        return hash
-      end
-      -- A shorter prefix in an old graph may have become ambiguous.
-      local args = { "git", "--git-dir", git_dir, "rev-parse", "--verify", hash }
-      local result = vim.system(args, { text = true }):wait()
-      if result.code == 0 and vim.trim(result.stdout) == base.hash then
+      if review_base.matches_hash(base, hash, git_dir) then
         return hash
       end
       return
@@ -47,7 +42,7 @@ end
 
 local function refresh_review_base(buf)
   local git_dir = vim.fn["flog#backend#GetGitDir"]()
-  local base = require("vimrc.review_base").resolve(git_dir)
+  local base = review_base.resolve(git_dir)
   local hash = base and graph_hash(base, git_dir)
   vim.b[buf].flog_review_base_hash = hash
   show_review_base(buf)
