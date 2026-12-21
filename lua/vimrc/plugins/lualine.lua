@@ -82,10 +82,9 @@ lualine.default_option = {
     lualine_a = {
       {
         "tabs",
-        max_length = math.floor(vim.o.columns * 2 / 3), -- Maximum width of tabs component.
-        -- Note:
-        -- It can also be a function that returns
-        -- the value of `max_length` dynamically.
+        max_length = function()
+          return math.floor(vim.o.columns * 2 / 3)
+        end,
         mode = 2, -- 0: Shows tab_nr
         -- 1: Shows tab_name
         -- 2: Shows tab_nr + tab_name
@@ -110,9 +109,9 @@ lualine.default_option = {
         -- 1: Shows window index
         -- 2: Shows window name + window index
 
-        max_length = math.floor(vim.o.columns / 3), -- Maximum width of windows component,
-        -- it can also be a function that returns
-        -- the value of `max_length` dynamically.
+        max_length = function()
+          return math.floor(vim.o.columns / 3)
+        end,
         filetype_names = {
           TelescopePrompt = "Telescope",
           dashboard = "Dashboard",
