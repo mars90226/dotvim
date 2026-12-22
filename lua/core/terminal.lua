@@ -244,7 +244,10 @@ terminal.setup_autocmd = function()
     group = group,
     pattern = "term://*",
     desc = "Dismiss the exit prompt for shells and interactive processes",
-    callback = function()
+    callback = function(event)
+      if vim.b[event.buf].keep_terminal_exit_prompt then
+        return -- The review job keeps failed updates visible.
+      end
       vim.fn["vimrc#terminal#close_result_buffer"](vim.fn.expand("<afile>"))
     end,
   })

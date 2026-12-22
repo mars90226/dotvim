@@ -61,7 +61,7 @@
   "fzf-lua": { "branch": "main", "commit": "a3b5e6bebcc604d0286fffa1c4eb05b066a2a198" },
   "fzf.vim": { "branch": "master", "commit": "fe5f1fd45418c1a4d905f44a59357008058cc789" },
   "git-conflict.nvim": { "branch": "main", "commit": "a1badcd070d176172940eb55d9d59029dad1c5a6" },
-  "gitlab.nvim": { "branch": "develop", "commit": "70df5345b1debd0ad79be61103ba13c6ac14cef0" },
+  "gitlab.nvim": { "branch": "develop", "commit": "2c18b79520000ac0fb35b7f22b170679e49ca34b" },
   "gitsigns.nvim": { "branch": "main", "commit": "8ea60d7e3a4379bc1700231d4e5c8869175a6967" },
   "glow.nvim": { "branch": "main", "commit": "5d5954b2f22e109d4a6eba8b2618c5b96e4ee7a2" },
   "goto-preview": { "branch": "main", "commit": "d2d6923c9b9e0e43f0b9b566f261a8b1ae016540" },
