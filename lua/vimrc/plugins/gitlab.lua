@@ -236,7 +236,23 @@ local function update_review()
   vim.cmd.startinsert()
 end
 
+local function review_context()
+  local cwd = vim.env.GLAB_REVIEW_CWD and vim.uv.fs_realpath(vim.env.GLAB_REVIEW_CWD)
+  local info = gitlab.state.INFO
+  if updating or not cwd or not info or not info.web_url or tostring(info.iid) ~= vim.env.GLAB_REVIEW_IID then
+    return
+  end
+  local head, base = checkout_refs(cwd)
+  local refs = info.diff_refs
+  if refs and head and base and head == refs.head_sha and base == refs.base_sha then
+    return { cwd = cwd, mr = info.web_url, base = base, head = head }
+  end
+end
+
 my_gitlab.setup_mapping = function()
+  vim.keymap.set("n", "glr", function()
+    require("vimrc.plugins.glr").open(review_context)
+  end, { desc = "Run or collect GitLab reviews" })
   vim.keymap.set("n", "glu", update_review, { desc = "Update GitLab MR checkout and review base" })
   vim.keymap.set("n", "glb", function()
     gitlab_server.restart(function()
