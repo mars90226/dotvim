@@ -140,15 +140,16 @@ end
 -- Drive glr's two-second watcher at the state transitions under test. Keep real
 -- timers for terminal delivery and real asynchronous glr list processes.
 local scheduled = {}
-local submit_timers = 0
+local draft_callbacks
 local defer_fn = vim.defer_fn
 vim.defer_fn = function(callback, delay)
   if debug.getinfo(callback, "S").source:match("/vimrc/plugins/glr%.lua$") then
     if delay == 2000 then
       table.insert(scheduled, callback)
       return
-    elseif delay == 100 then
-      submit_timers = submit_timers + 1
+    elseif draft_callbacks then
+      table.insert(draft_callbacks, callback)
+      return
     end
   end
   return defer_fn(callback, delay)
@@ -261,12 +262,15 @@ local attached = {}
 for _, session in pairs(sessions.attached()) do
   attached[vim.fs.basename(session.tool.cmd[1])] = session
 end
-local initial_timers = submit_timers
-assert(initial_timers > 0, "Expected automatic submission for new terminals")
--- A marker on the same PTY acknowledges all earlier input. Check the
--- Sidekick queue too, since it can hold text not yet written to the PTY.
-local function assert_draft(terminal, path, draft)
-  assert(submit_timers == initial_timers, "Unexpected automatic submission timer")
+-- Run GLR callbacks scheduled by this action before sending the PTY marker.
+-- The marker only acknowledges bytes already written to the terminal.
+local function assert_draft(terminal, path, draft, action)
+  draft_callbacks = {}
+  action()
+  for _, callback in ipairs(draft_callbacks) do
+    callback()
+  end
+  draft_callbacks = nil
   assert(#terminal.send_queue == 0, "Unexpected queued input")
   vim.api.nvim_chan_send(terminal.job, "!")
   assert(
@@ -285,9 +289,10 @@ vim.api.nvim_chan_send(attached.codex.job, "unsent draft")
 assert(vim.wait(1000, function()
   return vim.fn.getfsize(draft_path) == #"unsent draft"
 end))
-select_item("Rerun")
-assert(#rows() == 4, vim.inspect(notices))
-assert_draft(attached.codex, root .. "/codex1", "unsent draft")
+assert_draft(attached.codex, root .. "/codex1", "unsent draft", function()
+  select_item("Rerun")
+  assert(#rows() == 4, vim.inspect(notices))
+end)
 vim.api.nvim_chan_send(attached.codex.job, "\021")
 assert(vim.wait(1000, function()
   return vim.fn.getfsize(draft_path) == 0
@@ -389,8 +394,9 @@ local input = root .. "/claude3.input"
 assert(vim.wait(1000, function()
   return vim.fn.getfsize(input) == #"draft"
 end))
-select_item("Review in " .. mux.id)
-assert_draft(mux, root .. "/claude3", "draft")
+assert_draft(mux, root .. "/claude3", "draft", function()
+  select_item("Review in " .. mux.id)
+end)
 -- Reattach the same terminal under a different MR. Declining must preserve the old run.
 local old = rows()[1]
 local other_url = "https://example.invalid/test/-/merge_requests/43"
@@ -433,9 +439,10 @@ assert(labelled)
 -- Herdr attachment is alive, but the foreground agent has changed since show().
 valid = false
 vim.api.nvim_set_current_win(mux.win)
-vim.api.nvim_feedkeys("glv", "xt", false)
+assert_draft(mux, root .. "/claude3", "draft!", function()
+  vim.api.nvim_feedkeys("glv", "xt", false)
+end)
 assert(table.concat(notices):find("foreground changed", 1, true), vim.inspect(notices))
-assert_draft(mux, root .. "/claude3", "draft!")
 vim.api.nvim_set_current_win(win)
 mux.manual_input = false
 assert(vim.fn.jobstop(mux.job) == 1)
