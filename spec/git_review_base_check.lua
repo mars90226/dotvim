@@ -300,18 +300,48 @@ local misleading_base = linked_git("rev-parse", "HEAD")
 linked_git("update-ref", review_base, misleading_base)
 -- Include a patch line identical to the undecorated base header.
 local patch_text = linked_git("show", "-s", "--date=short", "--format=%cd %h %s (%an)", misleading_base)
+-- Span a read boundary before the lookalike header.
+vim.fn.writefile(vim.fn["repeat"]({ "padding" }, 600), linked .. "/README", "a")
 vim.fn.writefile({ patch_text, " " .. patch_text, "", "* " .. patch_text }, linked .. "/README", "a")
 linked_git("commit", "-qam", "patch containing the base date and SHA")
 vim.fn.writefile({ "edit next to the quoted graph row" }, linked .. "/README", "a")
 linked_git("commit", "-qam", "leave the quoted row in diff context")
 
-open_gv(linked, " --patch")
+local function jump_with_read_limits()
+  local buf = vim.api.nvim_get_current_buf()
+  local get_lines = vim.api.nvim_buf_get_lines
+  local largest_read, last_row = 0, 0
+  vim.api.nvim_buf_get_lines = function(target, start, ...)
+    local lines = get_lines(target, start, ...)
+    if target == buf or target == 0 then
+      largest_read = math.max(largest_read, #lines)
+      last_row = math.max(last_row, start + #lines)
+    end
+    return lines
+  end
+  local _, found = require("vimrc.plugins.gv").jump_to_review_base()
+  vim.api.nvim_buf_get_lines = get_lines
+  assert(largest_read > 0 and largest_read <= 512, "GV must read at most one chunk per call")
+  return found, last_row
+end
+
+-- Keep the header-like context in the same hunk as the padding across the read boundary.
+open_gv(linked, " --patch -U700")
 assert(assert_gv_label(misleading_base):find("label-like subject", 1, true), "GV must label the commit header")
+local found = jump_with_read_limits()
+assert(found == gv_marks()[1][2] + 1 and found > 512)
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
 local patch_row = vim.fn.search("\\V+" .. patch_text, "nw")
 assert_jump(gv_marks()[1][2] + 1, misleading_base, "(worktree/review-base) label-like subject")
 assert(patch_row > 0 and gv_marks()[1][2] + 1 ~= patch_row, "GV must skip the lookalike patch line")
 local context_row = vim.fn.search("\\V|  * " .. patch_text, "nw")
-assert(context_row > 0 and gv_marks()[1][2] + 1 ~= context_row, "GV must skip lookalike diff context")
+assert(context_row > 512 and context_row < found, "GV must skip lookalike context in the next chunk")
+
+linked_git("update-ref", review_base, "HEAD")
+assert(vim.api.nvim_buf_line_count(0) > 1024, "Expected more than two chunks of history")
+local first, last_read = jump_with_read_limits()
+assert(first == 1 and last_read <= 512, "GV must stop reading after finding the base in the first chunk")
+linked_git("update-ref", review_base, misleading_base)
 
 git("config", "diff.suppressBlankEmpty", "true")
 open_gv(linked, " --patch")
