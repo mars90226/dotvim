@@ -140,11 +140,16 @@ end
 -- Drive glr's two-second watcher at the state transitions under test. Keep real
 -- timers for terminal delivery and real asynchronous glr list processes.
 local scheduled = {}
+local submit_timers = 0
 local defer_fn = vim.defer_fn
 vim.defer_fn = function(callback, delay)
-  if delay == 2000 and debug.getinfo(callback, "S").source:match("/vimrc/plugins/glr%.lua$") then
-    table.insert(scheduled, callback)
-    return
+  if debug.getinfo(callback, "S").source:match("/vimrc/plugins/glr%.lua$") then
+    if delay == 2000 then
+      table.insert(scheduled, callback)
+      return
+    elseif delay == 100 then
+      submit_timers = submit_timers + 1
+    end
   end
   return defer_fn(callback, delay)
 end
@@ -256,6 +261,24 @@ local attached = {}
 for _, session in pairs(sessions.attached()) do
   attached[vim.fs.basename(session.tool.cmd[1])] = session
 end
+local initial_timers = submit_timers
+assert(initial_timers > 0, "Expected automatic submission for new terminals")
+-- A marker on the same PTY acknowledges all earlier input. Check the
+-- Sidekick queue too, since it can hold text not yet written to the PTY.
+local function assert_draft(terminal, path, draft)
+  assert(submit_timers == initial_timers, "Unexpected automatic submission timer")
+  assert(#terminal.send_queue == 0, "Unexpected queued input")
+  vim.api.nvim_chan_send(terminal.job, "!")
+  assert(
+    vim.wait(1000, function()
+      return vim.fn.getfsize(path .. ".input") >= #draft + 1 or vim.fn.filereadable(path) == 1
+    end, 1),
+    "Recorder did not acknowledge the draft"
+  )
+  assert(vim.fn.filereadable(path) == 0, "Unexpected submission")
+  assert(table.concat(vim.fn.readfile(path .. ".input", "b"), "\n") == draft .. "!", "Draft changed")
+end
+
 -- A reused direct terminal may already have a draft. Only the user clears it.
 local draft_path = root .. "/codex1.input"
 vim.api.nvim_chan_send(attached.codex.job, "unsent draft")
@@ -264,8 +287,7 @@ assert(vim.wait(1000, function()
 end))
 select_item("Rerun")
 assert(#rows() == 4, vim.inspect(notices))
-vim.wait(350)
-assert(vim.fn.readfile(draft_path)[1] == "unsent draft" and vim.fn.filereadable(root .. "/codex1") == 0)
+assert_draft(attached.codex, root .. "/codex1", "unsent draft")
 vim.api.nvim_chan_send(attached.codex.job, "\021")
 assert(vim.wait(1000, function()
   return vim.fn.getfsize(draft_path) == 0
@@ -365,11 +387,10 @@ mux.mux_backend = "tmux"
 vim.api.nvim_chan_send(mux.job, "draft")
 local input = root .. "/claude3.input"
 assert(vim.wait(1000, function()
-  return vim.fn.filereadable(input) == 1
+  return vim.fn.getfsize(input) == #"draft"
 end))
 select_item("Review in " .. mux.id)
-vim.wait(350)
-assert(vim.fn.readfile(input)[1] == "draft" and vim.fn.filereadable(root .. "/claude3") == 0)
+assert_draft(mux, root .. "/claude3", "draft")
 -- Reattach the same terminal under a different MR. Declining must preserve the old run.
 local old = rows()[1]
 local other_url = "https://example.invalid/test/-/merge_requests/43"
@@ -413,9 +434,8 @@ assert(labelled)
 valid = false
 vim.api.nvim_set_current_win(mux.win)
 vim.api.nvim_feedkeys("glv", "xt", false)
-vim.wait(200)
 assert(table.concat(notices):find("foreground changed", 1, true), vim.inspect(notices))
-assert(vim.fn.readfile(input)[1] == "draft" and vim.fn.filereadable(root .. "/claude3") == 0)
+assert_draft(mux, root .. "/claude3", "draft!")
 vim.api.nvim_set_current_win(win)
 mux.manual_input = false
 assert(vim.fn.jobstop(mux.job) == 1)
