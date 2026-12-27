@@ -48,6 +48,18 @@ assert(rust_settings["rust-analyzer"].procMacro.enable == false, "Rust project o
 adapter.before_init({}, { name = "harper_ls", root_dir = other })
 assert(observed == other, "a nested repository should not inherit the parent project's settings")
 
+local worktree = nested .. "/linked"
+vim.fn.mkdir(worktree .. "/src", "p")
+vim.fn.writefile({ "gitdir: ../metadata" }, worktree .. "/.git")
+adapter.before_init({}, { name = "harper_ls", root_dir = worktree .. "/src" })
+assert(observed == worktree, "a worktree marker file should stop the settings search")
+vim.fn.mkdir(worktree .. "/src/.jj", "p")
+adapter.before_init({}, { name = "harper_ls", root_dir = worktree .. "/src" })
+assert(observed == worktree .. "/src", "the nearest .jj marker should take precedence")
+vim.fn.mkdir(nested .. "/codesettings.json", "p")
+adapter.before_init({}, { name = "harper_ls", root_dir = nested })
+assert(observed == project, "a directory named like a settings file should not shadow the project")
+
 local eslint = { name = "eslint", root_dir = nested, settings = { validate = "on", format = true } }
 adapter.before_init({}, eslint)
 assert(eslint.settings.validate == "on", "VS Code's language list should not replace the server's validate mode")

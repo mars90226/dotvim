@@ -20,25 +20,31 @@ codesettings.loader_extensions = function(root)
   }
 end
 
-codesettings.apply = function(config)
-  local root = config.root_dir
-  if type(root) == "string" then
-    local paths = require("codesettings.config").config_file_paths
-    root = vim.fs.root(root, function(name, path)
-      if name == ".git" or name == ".jj" then
-        return true
-      end
-      for _, relative in ipairs(paths) do
-        if name == relative:match("^[^/]+") then
-          local stat = vim.uv.fs_stat(vim.fs.joinpath(path, relative))
-          if stat and stat.type == "file" then
-            return true
-          end
-        end
-      end
-      return false
-    end) or root
+local function settings_root(root, paths)
+  if type(root) ~= "string" then
+    return root
   end
+
+  -- Include the starting directory. Probe known paths instead of listing
+  -- every entry in each ancestor for every language server.
+  local start = vim.fn.fnamemodify(root, ":p")
+  for dir in vim.fs.parents(vim.fs.joinpath(start, ".")) do
+    if vim.uv.fs_lstat(vim.fs.joinpath(dir, ".git")) or vim.uv.fs_lstat(vim.fs.joinpath(dir, ".jj")) then
+      return dir
+    end
+    for _, relative in ipairs(paths) do
+      local stat = vim.uv.fs_stat(vim.fs.joinpath(dir, relative))
+      if stat and stat.type == "file" then
+        return dir
+      end
+    end
+  end
+  return root
+end
+
+codesettings.apply = function(config)
+  local paths = require("codesettings.config").config_file_paths
+  local root = settings_root(config.root_dir, paths)
 
   config.settings = config.settings or {}
   if config._codesettings_base_settings then
@@ -56,7 +62,7 @@ codesettings.apply = function(config)
   local json_schemas = config.name == "jsonls" and vim.deepcopy(vim.tbl_get(config.settings, "json", "schemas") or {})
   -- codesettings currently appends lists when it combines files internally.
   -- Load each file in order so the configured replace policy applies between files too.
-  for _, path in ipairs(require("codesettings.config").config_file_paths) do
+  for _, path in ipairs(paths) do
     require("codesettings").with_local_settings(config.name, config, {
       root_dir = root,
       config_file_paths = { path },
