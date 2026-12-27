@@ -2,6 +2,8 @@ local config = vim.fn.getcwd()
 local plugins = vim.env.NVIM_TEST_PLUGIN_DIR or vim.fn.stdpath("data") .. "/lazy"
 vim.env.GIT_CONFIG_GLOBAL = "/dev/null"
 vim.env.GIT_CONFIG_NOSYSTEM = "1"
+-- Diffview writes a log even when run directly with -u NONE.
+vim.env.XDG_CACHE_HOME = vim.fn.tempname()
 local repo = vim.fn.tempname()
 vim.fn.mkdir(repo, "p")
 vim.opt.rtp:prepend(config)
