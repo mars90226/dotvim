@@ -11,6 +11,8 @@ lualine.inactive_refresh_interval = 60 * 1000
 lualine.get_refresh_interval = function(interval)
   local new_interval = vim.F.if_nil(interval, lualine.default_refresh_interval)
   return {
+    -- Lualine polls its event queue independently of the redraw timers.
+    refresh_time = new_interval == lualine.inactive_refresh_interval and 1000 or 16,
     statusline = new_interval,
     tabline = check.is_resource_limited() and new_interval * 10 or new_interval,
     winbar = new_interval,
@@ -178,6 +180,7 @@ lualine.setup_refresh_interval = function(interval)
       refresh = vim.tbl_extend(
         "force",
         {
+          refresh_time = new_interval.refresh_time,
           statusline = new_interval.statusline,
           tabline = new_interval.tabline,
         },
