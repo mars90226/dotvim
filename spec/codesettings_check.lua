@@ -82,6 +82,14 @@ package.loaded.schemastore = {
 lsp.setup_server("jsonls", {})
 lsp.setup_server("yamlls", {})
 assert(#catalogs == 0, "registering servers should not build schema catalogs")
+
+local preset = vim.deepcopy(vim.lsp.config.jsonls)
+preset.root_dir = nested
+preset.settings.json.schemas = { { url = "custom" } }
+preset.before_init({}, preset)
+assert(#catalogs == 0, "explicit schemas should skip SchemaStore on first initialization")
+assert(vim.deep_equal(preset.settings.json.schemas, { { url = "custom" }, { url = "project" } }))
+
 local json_config = vim.deepcopy(vim.lsp.config.jsonls)
 json_config.root_dir = nested
 json_config.before_init({}, json_config)
