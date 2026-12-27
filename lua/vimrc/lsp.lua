@@ -11,10 +11,18 @@ lsp.config = {
   enable_format_on_sync = false,
 }
 
+local schema_languages = { jsonls = "json", yamlls = "yaml" }
+
 lsp.servers = {
   ["*"] = {
     settings = {},
     before_init = function(params, config)
+      -- Populate only the starting client's defaults before project settings merge.
+      local language = schema_languages[config.name]
+      local settings = language and config.settings and config.settings[language]
+      if settings and settings.schemas == nil then
+        settings.schemas = require("schemastore")[language].schemas()
+      end
       require("vimrc.plugins.codesettings").before_init(params, config)
     end,
     capabilities = (function(override)
@@ -270,15 +278,11 @@ lsp.servers = {
         },
       },
     },
-    settings = {},
-    custom_config = function(lsp_opts)
-      lsp_opts.settings.json = {
-        schemas = require("schemastore").json.schemas(),
+    settings = {
+      json = {
         validate = { enable = true },
-      }
-
-      return lsp_opts
-    end,
+      },
+    },
   },
   -- NOTE: Use emmylua_ls instead of lua_ls for lower memory usage. Library is provided by lazydev.nvim
   -- through `vimrc.plugins.lazydev`.
@@ -437,11 +441,9 @@ lsp.servers = {
   vue_ls = {
     condition = check.has_linux_build_env(),
   },
-  -- TODO: add settings for schemas
   yamlls = {
-    settings = {},
-    custom_config = function(lsp_opts)
-      lsp_opts.settings.yaml = {
+    settings = {
+      yaml = {
         schemaStore = {
           -- NOTE: Use SchemaStore.nvim to provide schemas
           -- You must disable built-in schemaStore support if you want to use
@@ -450,12 +452,9 @@ lsp.servers = {
           -- Avoid TypeError: Cannot read properties of undefined (reading 'length')
           url = "",
         },
-        schemas = require("schemastore").yaml.schemas(),
         validate = { enable = true },
-      }
-
-      return lsp_opts
-    end,
+      },
+    },
   },
 }
 
