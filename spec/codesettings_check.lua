@@ -35,7 +35,10 @@ package.loaded.codesettings = {
       config.settings.format = { enable = false }
       config.settings.codeActionsOnSave = { mode = "problems" }
     elseif name == "yamlls" then
-      config.settings.yaml = { format = { enable = true } }
+      config.settings.yaml = config.settings.yaml or {}
+      config.settings.yaml.format = { enable = true }
+    elseif name == "jsonls" then
+      config.settings.json.schemas = { { url = "project" } }
     end
   end,
 }
@@ -61,6 +64,39 @@ package.loaded["blink.cmp"] = {
 }
 local lsp = require("vimrc.lsp")
 vim.lsp.config("*", lsp.servers["*"])
+local catalogs = {}
+package.loaded.schemastore = {
+  json = {
+    schemas = function()
+      table.insert(catalogs, "json")
+      return { { url = "default" } }
+    end,
+  },
+  yaml = {
+    schemas = function()
+      table.insert(catalogs, "yaml")
+      return { default = "*.yaml" }
+    end,
+  },
+}
+lsp.setup_server("jsonls", {})
+lsp.setup_server("yamlls", {})
+assert(#catalogs == 0, "registering servers should not build schema catalogs")
+local json_config = vim.deepcopy(vim.lsp.config.jsonls)
+json_config.root_dir = nested
+json_config.before_init({}, json_config)
+json_config.before_init({}, json_config)
+assert(vim.deep_equal(catalogs, { "json" }))
+assert(json_config.settings.json.validate.enable)
+assert(vim.deep_equal(json_config.settings.json.schemas, { { url = "default" }, { url = "project" } }))
+local yaml_config = vim.deepcopy(vim.lsp.config.yamlls)
+yaml_config.root_dir = nested
+yaml_config.before_init({}, yaml_config)
+assert(vim.deep_equal(catalogs, { "json", "yaml" }))
+assert(yaml_config.settings.yaml.schemas.default == "*.yaml" and yaml_config.settings.yaml.format.enable)
+assert(yaml_config.settings.yaml.schemaStore.enable == false and yaml_config.settings.yaml.validate.enable)
+package.loaded.schemastore = nil
+
 local original_called = false
 local function server_attach() end
 vim.lsp.config("codesettings_fixture", {
