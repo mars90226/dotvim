@@ -360,10 +360,17 @@ expect(#notifications == 0, "failure notification is once per real Neovim proces
 fresh("timeout")
 mapping.python3 = candidate("slow")
 responses[mapping.python3] = "timeout"
-local timeout_start = vim.uv.hrtime()
+-- Expire the fake process immediately. The real wrapper below still waits
+-- for the production deadline and checks that its child is terminated.
+local wait, waits = vim.wait, 0
+vim.wait = function(timeout, completed)
+  waits = waits + 1
+  assert(timeout > 0 and timeout <= 2000 and not completed(), "expected a bounded wait on a pending probe")
+  return false, -1
+end
 selected, count = start()
-local elapsed = (vim.uv.hrtime() - timeout_start) / 1e6
-expect(selected == nil and count == 1 and killed and elapsed < 2400, "single two-second deadline and kill")
+vim.wait = wait
+expect(selected == nil and count == 1 and waits == 1 and killed, "single two-second deadline and kill")
 expect(vim.g.python_provider_diagnostic == "timeout", "timeout distinguished from unavailable")
 expect(#notifications == 0, "failure warning only once in this Neovim process")
 selected, count = start()
