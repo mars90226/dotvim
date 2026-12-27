@@ -98,6 +98,24 @@ local function header_decorations(line, base, suffixes)
   end
 end
 
+-- GV can include patches for the entire history. Only copy lines up to
+-- the chunk containing the review base, keeping hunk state across reads.
+local function buffer_lines(buf)
+  local count = vim.api.nvim_buf_line_count(buf)
+  local row, first, lines = 0, 0, {}
+  return function()
+    if row >= count then
+      return
+    end
+    if row == first + #lines then
+      first = row
+      lines = vim.api.nvim_buf_get_lines(buf, first, math.min(first + 512, count), false)
+    end
+    row = row + 1
+    return row, lines[row - first]
+  end
+end
+
 local function refresh_review_base(indicators)
   local buf = vim.api.nvim_get_current_buf()
   vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
@@ -111,7 +129,7 @@ local function refresh_review_base(indicators)
   -- Recognize the default header and a custom header that keeps the subject but omits the author.
   local suffixes = { " " .. base.summary, " " .. base.subject }
   local column, parents, remaining = 1, 1, 0
-  for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+  for row, line in buffer_lines(buf) do
     if remaining > 0 then
       local cost = hunk_line_cost(line, column, parents)
       if not cost or cost > remaining then

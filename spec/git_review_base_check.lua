@@ -300,6 +300,8 @@ local misleading_base = linked_git("rev-parse", "HEAD")
 linked_git("update-ref", review_base, misleading_base)
 -- Include a patch line identical to the undecorated base header.
 local patch_text = linked_git("show", "-s", "--date=short", "--format=%cd %h %s (%an)", misleading_base)
+-- Span a read boundary before the lookalike header.
+vim.fn.writefile(vim.fn["repeat"]({ "padding" }, 600), linked .. "/README", "a")
 vim.fn.writefile({ patch_text, " " .. patch_text, "", "* " .. patch_text }, linked .. "/README", "a")
 linked_git("commit", "-qam", "patch containing the base date and SHA")
 vim.fn.writefile({ "edit next to the quoted graph row" }, linked .. "/README", "a")
@@ -307,6 +309,17 @@ linked_git("commit", "-qam", "leave the quoted row in diff context")
 
 open_gv(linked, " --patch")
 assert(assert_gv_label(misleading_base):find("label-like subject", 1, true), "GV must label the commit header")
+local get_lines = vim.api.nvim_buf_get_lines
+local largest_read = 0
+vim.api.nvim_buf_get_lines = function(...)
+  local lines = get_lines(...)
+  largest_read = math.max(largest_read, #lines)
+  return lines
+end
+local _, found = require("vimrc.plugins.gv").jump_to_review_base()
+vim.api.nvim_buf_get_lines = get_lines
+assert(found == gv_marks()[1][2] + 1 and found > 512 and largest_read > 0 and largest_read <= 512)
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
 local patch_row = vim.fn.search("\\V+" .. patch_text, "nw")
 assert_jump(gv_marks()[1][2] + 1, misleading_base, "(worktree/review-base) label-like subject")
 assert(patch_row > 0 and gv_marks()[1][2] + 1 ~= patch_row, "GV must skip the lookalike patch line")
