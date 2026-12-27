@@ -344,11 +344,11 @@ fzf.setup_mapping = function()
 
   -- Insert mode completion
   vim.keymap.set("i", [[<C-X><C-K>]], [[<Plug>(fzf-complete-word)]], { remap = true })
-  vim.keymap.set("i", [[<C-X><C-F>]], [[fzf#vim#complete#path('fd -t f --strip-cwd-prefix')]], { expr = true })
+  vim.keymap.set("i", [[<C-X><C-F>]], [[vimrc#fzf#preview#complete_path('f')]], { expr = true })
 
   -- <C-J> is <NL>
   vim.keymap.set("i", [[<C-X><C-L>]], [[<Plug>(fzf-complete-line)]], { remap = true })
-  vim.keymap.set("i", [[<C-X><C-D>]], [[fzf#vim#complete#path('fd -t d --strip-cwd-prefix')]], { expr = true })
+  vim.keymap.set("i", [[<C-X><C-D>]], [[vimrc#fzf#preview#complete_path('d')]], { expr = true })
   fzf.map_input("i", "<M-x><M-p>", "vimrc#fzf#chinese#punctuations_in_insert_mode", "Fill Chinese punctuation")
 
   -- Alternative key mapping for those key mappings that are hard to type in ergonomic keyboard.

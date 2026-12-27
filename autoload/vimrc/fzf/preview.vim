@@ -36,6 +36,28 @@ function! vimrc#fzf#preview#get_preview_script() abort
   return s:fzf_preview_script
 endfunction
 
+function! s:path_preview_options(options, command, prefix) abort
+  " fzf.vim keeps the typed directory prefix. An unset $NAME may be a
+  " literal directory, so check the environment before rewriting the preview.
+  let root = matchstr(a:prefix, '^\%(\~\|\$\h\w*\)\ze\%(/\|$\)')
+  let variable = root ==# '~' ? '$HOME' : root
+  let dir = empty(variable) ? '' : getenv(variable[1:])
+  let preview = 'target={}; '
+  if !empty(dir) && isdirectory(dir)
+    let preview .= 'target="' . variable . '/${target#*/}"; '
+  endif
+  let preview .= 'case "$target" in -) target=./-;; esac; ' . a:command . ' -- "$target"'
+  return a:options . ' --preview ' . fzf#shellescape(preview)
+endfunction
+
+function! vimrc#fzf#preview#complete_path(type) abort
+  let command = a:type ==# 'd' ? s:fzf_dir_preview_command : s:fzf_preview_command
+  let opts = fzf#wrap({'options': ['--preview-window', s:fzf_preview_default_layout,
+        \ '--bind', s:fzf_preview_toggle_key . ':toggle-preview']})
+  let opts.options = function('s:path_preview_options', [opts.options, command])
+  return fzf#vim#complete#path('fd -t ' . a:type . ' --strip-cwd-prefix', opts)
+endfunction
+
 function! vimrc#fzf#preview#windows() abort
   let options = fzf#vim#with_preview({ 'options': ['--prompt', 'Windows> '] })
   let get_filename_script = expand(vimrc#get_vimhome() . '/bin/fzf_windows_preview_get_file.sh')

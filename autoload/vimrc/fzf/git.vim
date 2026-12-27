@@ -505,12 +505,33 @@ endfunction
 
 " Intend to be mapped in command mode
 function! vimrc#fzf#git#diff_files_in_commandline() abort
-  let source = "git status --porcelain --untracked-files=all | awk '{ print $2 }'"
+  let root = vimrc#fzf#get_git_root()
+  if empty(root)
+    call vimrc#utility#warn('Not in git repository')
+    return ''
+  endif
+  " Either status column can signal a rename/copy. Skip its separate old path.
+  " fzf's readfile() splits on LF and strips a trailing CR from each selection.
+  let source = 'git status --porcelain -z --untracked-files=all'
+        \ . ' | awk ''BEGIN { RS = ORS = "\0" }'
+        \ . ' !/\n|\r$/ { print substr($0, 4) }'
+        \ . ' substr($0, 1, 2) ~ /[RC]/ { getline }'''
+  " Only ls-files exit 1 means untracked. Keep other diagnostics in the preview.
+  let preview = 'git --literal-pathspecs diff --cached --color=always -- {} || exit $?; '
+        \ . 'if [ -f {} ] || [ -L {} ]; then '
+        \ . '  err=$(git --literal-pathspecs ls-files --error-unmatch -- {} 2>&1 >/dev/null) || { '
+        \ . '    rc=$?; if [ "$rc" -eq 1 ]; then exec git diff --no-index --color=always -- /dev/null ./{}; fi; '
+        \ . '    printf "%s\n" "$err" >&2; exit "$rc"; '
+        \ . '  }; '
+        \ . 'fi; git --literal-pathspecs diff --color=always -- {}'
   let results = []
   call vimrc#fzf#call_sync('fzf#run', [fzf#wrap('GitFiles?', extend({
+    \ 'dir': root,
     \ 'source': source,
     \ 'sink': function('vimrc#fzf#git#diff_files_in_commandline_sink', [results]),
-    \ 'options': ['+s', '--prompt', 'GitFiles?> ']
+    \ 'options': ['+s', '--read0', '--prompt', 'GitFiles?> ', '--preview', preview,
+    \   '--preview-window', vimrc#fzf#preview#get_preview_default_layout(),
+    \   '--bind', vimrc#fzf#preview#get_preview_toggle_key() . ':toggle-preview']
     \ }, g:fzf_tmux_layout))], 0)
   return get(results, 0, '')
 endfunction
