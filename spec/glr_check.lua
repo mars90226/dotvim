@@ -136,6 +136,27 @@ local function submitted(agent, turn, first, last)
     command({ "glr", agent }, event)
   end
 end
+
+-- Drive glr's two-second watcher at the state transitions under test. Keep real
+-- timers for terminal delivery and real asynchronous glr list processes.
+local scheduled = {}
+local defer_fn = vim.defer_fn
+vim.defer_fn = function(callback, delay)
+  if delay == 2000 and debug.getinfo(callback, "S").source:match("/vimrc/plugins/glr%.lua$") then
+    table.insert(scheduled, callback)
+    return
+  end
+  return defer_fn(callback, delay)
+end
+local function poll()
+  local batch = scheduled
+  scheduled = {}
+  assert(#batch > 0, "Expected a scheduled glr poll")
+  for _, callback in ipairs(batch) do
+    callback()
+  end
+end
+
 local win = vim.api.nvim_get_current_win()
 select_item("New Codex + Claude")
 assert(#rows() == 2, vim.inspect(notices))
@@ -144,6 +165,7 @@ local cl = submitted("claude", 0, base, head)
 select_item("Rerun")
 assert(#rows() == 2)
 cx()
+poll()
 assert(
   vim.wait(3500, function()
     return table.concat(notices):find("Codex review ready")
@@ -160,6 +182,7 @@ end
 assert(note() == "Codex review:\n\n報告 codex0", note())
 vim.api.nvim_set_current_win(comment.comment_popup.winid)
 cl()
+poll()
 assert(vim.wait(3500, function()
   return table.concat(notices):find("Claude review ready")
 end))
@@ -288,6 +311,7 @@ local function wait_for_pause(terminal)
   os.time = function()
     return clock() + 3601
   end
+  poll()
   local paused = vim.wait(3500, function()
     return table.concat(notices):find(terminal.id .. ": polling paused", 1, true)
   end)
@@ -312,23 +336,27 @@ vim.system = function(cmd, opts, callback)
   return system(cmd, opts, callback)
 end
 reopen()
+poll()
 local failed = vim.wait(3500, function()
   return table.concat(notices):find("simulated list error")
 end)
 vim.system = system
 assert(failed, vim.inspect(notices))
 reopen()
-assert(vim.fn.jobstop(attached.codex.job) == 1)
+local job = attached.codex.job
+assert(vim.fn.jobstop(job) == 1)
+assert(vim.fn.jobwait({ job }, 1000)[1] ~= -1)
+poll()
 assert(
   vim.wait(4500, function()
-    for _, row in ipairs(rows()) do
-      if row.agent == "codex" then
-        return row.status == "cancelled"
-      end
-    end
-  end, 250),
+    return table.concat(notices):find("Stopped tracking review.", 1, true)
+  end),
   vim.inspect(notices)
 )
+local cancelled = vim.iter(rows()):find(function(row)
+  return row.agent == "codex"
+end)
+assert(cancelled and cancelled.status == "cancelled", vim.inspect(notices))
 
 -- A mux wrapper looks like a terminal but its active pane can be a shell.
 local mux = attached.claude
@@ -392,6 +420,7 @@ vim.api.nvim_set_current_win(win)
 mux.manual_input = false
 assert(vim.fn.jobstop(mux.job) == 1)
 wait_for_pause(mux)
+vim.defer_fn = defer_fn
 assert(vim.json.decode(command({ "glr", "list", root, other_url }))[1].status == "pending")
 print(
   "PASS glr parallel terminals, manual reuse, partial retry, resumed exit detection, mux, focus, remote refs and ZZ retry"
