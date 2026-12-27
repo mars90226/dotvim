@@ -160,6 +160,19 @@ end
 local win = vim.api.nvim_get_current_win()
 select_item("New Codex + Claude")
 assert(#rows() == 2, vim.inspect(notices))
+-- In headless terminal-normal mode the window cursor stays on line one.
+-- Follow the recorder's output so Sidekick sees a ready terminal instead
+-- of falling back to its five-second startup timeout.
+local sessions = require("sidekick.cli.session")
+for _, terminal in pairs(sessions.attached()) do
+  assert(
+    vim.wait(8000, function()
+      return vim.api.nvim_buf_get_lines(terminal.buf, 7, 8, false)[1] == "ready"
+    end),
+    "Recorder did not start: " .. terminal.id
+  )
+  vim.api.nvim_win_set_cursor(terminal.win, { 8, 0 })
+end
 local cx = submitted("codex", 0, base, head)
 local cl = submitted("claude", 0, base, head)
 select_item("Rerun")
@@ -251,7 +264,6 @@ state.INFO.diff_refs = { base_sha = head, head_sha = new }
 select_item("View only: Claude")
 assert(not vim.bo.modifiable and #requests == 0)
 vim.cmd.close()
-local sessions = require("sidekick.cli.session")
 local attached = {}
 for _, session in pairs(sessions.attached()) do
   attached[vim.fs.basename(session.tool.cmd[1])] = session
