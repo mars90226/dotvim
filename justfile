@@ -13,6 +13,9 @@ test:
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-mason-install.XXXXXX)" timeout 10 nvim -u spec/mason_install_check.lua -i NONE -n --headless --noplugin
 	@MASON_INSTALL_CASE=takeover XDG_STATE_HOME="$(mktemp -d /tmp/nvim-mason-install.XXXXXX)" timeout 10 nvim -u spec/mason_install_check.lua -i NONE -n --headless --noplugin
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-which-key.XXXXXX)" timeout 10 nvim -u NONE -i NONE -n --headless -l spec/which_key_timeout_check.lua
+	@lualine_home="$(mktemp -d /tmp/nvim-lualine.XXXXXX)" && \
+	  XDG_STATE_HOME="$lualine_home/state" XDG_RUNTIME_DIR="$lualine_home" \
+	  timeout 10 nvim -u NONE -i NONE -n --headless -l spec/lualine_tabline_check.lua
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-git-review-base.XXXXXX)" timeout -k 2 10 nvim -u NONE -i NONE -n --headless -l spec/git_review_base_check.lua
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-sidekick-quit.XXXXXX)" timeout 10 nvim -u NONE -i NONE -n --headless -l spec/sidekick_quit_check.lua
 	@gitlab_test_home="$(mktemp -d /tmp/nvim-gitlab-browser.XXXXXX)" && \
