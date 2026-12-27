@@ -9,6 +9,9 @@ test: _test_core _test_provider _test_glr
 _test_core:
 	@busted
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-fzf-sync.XXXXXX)" timeout 15 nvim --headless -u NONE -i NONE -S spec/fzf_sync_spec.vim
+	@fzf_home="$(mktemp -d /tmp/nvim-fzf-preview.XXXXXX)" && \
+	  XDG_STATE_HOME="$fzf_home/state" XDG_CACHE_HOME="$fzf_home/cache" XDG_RUNTIME_DIR="$fzf_home" \
+	  timeout -k 2 25 nvim --headless -u NONE -i NONE -n -l spec/fzf_preview_check.lua
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-palette.XXXXXX)" timeout 10 nvim --headless -u NONE -i NONE -c 'luafile spec/command_palette_check.lua'
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-codesettings.XXXXXX)" timeout 30 nvim -u NONE -i NONE -n --headless -l spec/codesettings_check.lua
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-lsp-signcolumn.XXXXXX)" timeout 10 nvim -u NONE -i NONE -n --headless -l spec/lsp_signcolumn_check.lua

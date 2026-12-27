@@ -376,10 +376,10 @@ my_fzf_lua.setup_mapping = function()
 
   -- Complete
   vim.keymap.set("i", [[<C-Z><C-D>]], function()
-    require("fzf-lua").complete_path()
+    require("fzf-lua").complete_path({ previewer = "builtin" })
   end, { desc = "FzfLua complete_path" })
   vim.keymap.set("i", [[<C-Z><C-F>]], function()
-    require("fzf-lua").complete_file()
+    require("fzf-lua").complete_file({ winopts = { preview = { hidden = false } } })
   end, { desc = "FzfLua complete_file" })
   vim.keymap.set("i", [[<C-Z><C-L>]], function()
     require("fzf-lua").complete_bline()
