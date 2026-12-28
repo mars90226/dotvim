@@ -124,6 +124,13 @@ elseif scenario ~= "draft" and scenario ~= "tags" then
     edit(vault .. "/sub/new.md")
   end
   assert(vim.b.obsidian_buffer and Obsidian.workspace.name == "test", "missing vault attachment")
+  if scenario == "note.md" then
+    local opts = Obsidian.opts
+    assert(opts.notes_subdir == "pages", "unexpected Obsidian notes directory")
+    assert(opts.daily_notes.folder == "journals", "unexpected Obsidian daily notes directory")
+    assert(opts.daily_notes.template == "pages/templates/daily.md", "unexpected Obsidian daily note template")
+    assert(opts.legacy_commands == false, "Obsidian legacy commands should be disabled")
+  end
   return pass()
 end
 
