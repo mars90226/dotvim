@@ -2,6 +2,53 @@ local choose = require("vimrc.choose")
 local plugin_utils = require("vimrc.plugin_utils")
 local utils = require("vimrc.utils")
 
+local function obsidian_workspaces()
+  local workspaces = { { name = "notes", path = "~/notes" } }
+  local ok, secret_obsidian = pcall(require, "secret.obsidian")
+  if ok then
+    utils.table_concat(workspaces, secret_obsidian.workspaces)
+  end
+  return workspaces
+end
+
+-- Mirror Obsidian's Workspace.new without loading the plugin for unrelated Markdown.
+local function obsidian_root(workspace)
+  local path = workspace.path
+  if type(path) == "function" then
+    path = path()
+  end
+  if not path then
+    return
+  end
+
+  local root = vim.uv.fs_realpath(vim.fs.normalize(tostring(path)))
+  if root and not workspace.strict then
+    local marker = vim.fs.find(".obsidian", { path = root, upward = true, type = "directory", follow = true })[1]
+    if marker then
+      return vim.fs.dirname(marker)
+    end
+  end
+  return root
+end
+
+local function load_obsidian_note(ev)
+  if require("vimrc.plugins.lazy").is_loaded("obsidian.nvim") then
+    return true
+  end
+
+  -- resolve() also follows symlinked parents of notes that have not been saved yet.
+  local file = vim.fn.resolve(vim.api.nvim_buf_get_name(ev.buf))
+  for _, workspace in ipairs(obsidian_workspaces()) do
+    local root = obsidian_root(workspace)
+    if root and vim.fs.relpath(root, file) then
+      require("lazy").load({ plugins = { "obsidian.nvim" } })
+      -- Obsidian registers its buffer handlers during FileType, which is already in progress.
+      vim.api.nvim_exec_autocmds("FileType", { group = "obsidian_setup", buffer = ev.buf })
+      return true
+    end
+  end
+end
+
 local utility = {
   -- Store
   {
@@ -139,15 +186,12 @@ local utility = {
     "obsidian-nvim/obsidian.nvim",
     version = "*", -- recommended, use latest release instead of latest commit
     lazy = true,
-    ft = { "markdown" },
-    -- Replace the above line with this if you only want to load obsidian.nvim for markdown files in your vault:
-    -- event = {
-    --   -- If you want to use the home shortcut '~' here you need to call 'vim.fn.expand'.
-    --   -- E.g. "BufReadPre " .. vim.fn.expand "~" .. "/my-vault/*.md"
-    --   -- refer to `:h file-pattern` for more examples
-    --   "BufReadPre path/to/my-vault/*.md",
-    --   "BufNewFile path/to/my-vault/*.md",
-    -- },
+    ft = not utils.is_reader_mode() and { "markdown" } or nil,
+    init = function()
+      if utils.is_reader_mode() then
+        vim.api.nvim_create_autocmd("FileType", { pattern = "markdown", callback = load_obsidian_note })
+      end
+    end,
     dependencies = {
       -- Required.
       "nvim-lua/plenary.nvim",
@@ -155,14 +199,6 @@ local utility = {
     ---@module 'obsidian'
     ---@type obsidian.config.ClientOpts
     opts = {
-      -- TODO: Add secret vaults
-      -- TODO: Do not show error if vault not found
-      workspaces = {
-        {
-          name = "notes",
-          path = "~/notes",
-        },
-      },
       notes_subdir = "pages",
       daily_notes = {
         folder = "journals",
@@ -175,10 +211,7 @@ local utility = {
       { "<Space>b<Space>", [[:Obsidian<Space>]], desc = "Obsidian" },
     },
     config = function(_, opts)
-      local has_secret_obsidian, secret_obsidian = pcall(require, "secret.obsidian")
-      if has_secret_obsidian then
-        opts.workspaces = utils.table_concat(opts.workspaces, secret_obsidian.workspaces)
-      end
+      opts.workspaces = obsidian_workspaces()
       vim.opt.conceallevel = 2 -- conceal all text by default
       require("obsidian").setup(opts)
     end,

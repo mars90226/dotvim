@@ -64,7 +64,7 @@ blink_cmp.setup = function()
     },
 
     snippets = {
-      preset = 'luasnip',
+      preset = choose.is_enabled_plugin("LuaSnip") and "luasnip" or "default",
     },
 
     -- TODO: Use 'winborder' instead

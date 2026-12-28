@@ -69,6 +69,7 @@ local file_navigation = {
   {
     "nvim-telescope/telescope.nvim",
     cond = choose.is_enabled_plugin("telescope.nvim"),
+    cmd = utils.is_reader_mode() and "Telescope" or nil,
     event = { "VeryLazy" },
     dependencies = {
       "nvim-lua/plenary.nvim",
@@ -515,7 +516,7 @@ local file_navigation = {
     opts = {
       scope = "git_branch",
     },
-    event = { "BufReadPost", "BufNewFile" },
+    event = not utils.is_reader_mode() and { "BufReadPost", "BufNewFile" } or nil,
     cmd = "Grapple",
     keys = {
       { "<Leader>mm", "<cmd>Grapple toggle<cr>", desc = "Grapple toggle tag" },
@@ -537,7 +538,7 @@ local file_navigation = {
     config = function(_, opts)
       require("grapple").setup(opts)
 
-      if choose.is_enabled_plugin("telescope.nvim") then
+      if not utils.is_reader_mode() and choose.is_enabled_plugin("telescope.nvim") then
         require("telescope").load_extension("grapple")
       end
     end,
