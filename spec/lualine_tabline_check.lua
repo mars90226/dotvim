@@ -10,7 +10,11 @@ for _, columns in ipairs({ 80, 240, 61, 240 }) do
 end
 
 local refresh
+local refreshes = {}
 package.loaded.lualine = {
+  refresh = function(opts)
+    table.insert(refreshes, opts)
+  end,
   setup = function(config)
     assert(config.tabline.lualine_a[1].tabs_color.active == "lualine_a_normal")
     assert(config.tabline.lualine_z[1].windows_color.active == "lualine_a_normal")
@@ -25,3 +29,26 @@ for _, events in ipairs({ { "FocusLost", "FocusGained" }, { "VimSuspend", "VimRe
   vim.api.nvim_exec_autocmds(events[2], { group = "lualine_settings" })
   assert(refresh.refresh_time == 16 and refresh.statusline == lualine.default_refresh_interval)
 end
+
+vim.go.statusline = "%#lualine_transparent#"
+vim.cmd("tabnew")
+vim.api.nvim_exec_autocmds("FocusLost", { group = "lualine_settings" })
+vim.cmd("vnew")
+assert(#refreshes == 2)
+for _, opts in ipairs(refreshes) do
+  assert(opts.force and opts.scope == "tabpage" and vim.deep_equal(opts.place, { "statusline" }))
+end
+assert(refresh.refresh_time == 1000 and refresh.statusline == 60000)
+
+vim.wo.statusline = "Already populated"
+vim.api.nvim_exec_autocmds("BufWinEnter", { group = "lualine_settings" })
+vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true, {
+  relative = "editor",
+  row = 0,
+  col = 0,
+  width = 10,
+  height = 1,
+})
+vim.wo.statusline = vim.go.statusline
+vim.api.nvim_exec_autocmds("BufWinEnter", { group = "lualine_settings" })
+assert(#refreshes == 2)

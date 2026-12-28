@@ -188,7 +188,6 @@ end
 lualine.setup_performance_trick = function()
   -- Performance trick
   -- Ref: nvim_treesitter.lua performance trick
-  -- TODO: Check if this cause empty lualine occasionally
   local augroup_id = vim.api.nvim_create_augroup("lualine_settings", {})
   vim.api.nvim_create_autocmd({ "FocusGained", "VimResume" }, {
     group = augroup_id,
@@ -202,6 +201,17 @@ lualine.setup_performance_trick = function()
     pattern = "*",
     callback = function()
       lualine.setup_refresh_interval(lualine.inactive_refresh_interval)
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = augroup_id,
+    callback = function()
+      -- Replace lualine's placeholder before the first redraw, even when the refresh queue is throttled.
+      if vim.o.statusline ~= "%#lualine_transparent#" or vim.api.nvim_win_get_config(0).relative ~= "" then
+        return
+      end
+      require("lualine").refresh({ force = true, scope = "tabpage", place = { "statusline" } })
     end,
   })
 
