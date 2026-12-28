@@ -90,11 +90,7 @@ lualine.default_option = {
         mode = 2, -- 0: Shows tab_nr
         -- 1: Shows tab_name
         -- 2: Shows tab_nr + tab_name
-        -- tabs_color = {
-        --   -- Same values as the general color option can be used here.
-        --   active = "TabLineSel", -- Color for active tab.
-        --   inactive = "TabLine", -- Color for inactive tab.
-        -- },
+        tabs_color = { active = "lualine_a_normal" },
       },
     },
     lualine_b = {},
@@ -123,12 +119,7 @@ lualine.default_option = {
         }, -- Shows specific window name for that filetype ( { `filetype` = `window_name`, ... } )
 
         disabled_buftypes = { "quickfix", "prompt" }, -- Hide a window if its buffer's type is disabled
-
-        -- windows_color = {
-        --   -- Same values as the general color option can be used here.
-        --   active = 'lualine_{section}_normal',     -- Color for active window.
-        --   inactive = 'lualine_{section}_inactive', -- Color for inactive window.
-        -- },
+        windows_color = { active = "lualine_a_normal" },
       },
     },
   },
@@ -197,7 +188,6 @@ end
 lualine.setup_performance_trick = function()
   -- Performance trick
   -- Ref: nvim_treesitter.lua performance trick
-  -- TODO: Check if this cause empty lualine occasionally
   local augroup_id = vim.api.nvim_create_augroup("lualine_settings", {})
   vim.api.nvim_create_autocmd({ "FocusGained", "VimResume" }, {
     group = augroup_id,
@@ -206,12 +196,22 @@ lualine.setup_performance_trick = function()
       lualine.setup_refresh_interval()
     end,
   })
-  -- TODO: Check if this cause weird tabline background color
   vim.api.nvim_create_autocmd({ "FocusLost", "VimSuspend" }, {
     group = augroup_id,
     pattern = "*",
     callback = function()
       lualine.setup_refresh_interval(lualine.inactive_refresh_interval)
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = augroup_id,
+    callback = function()
+      -- Replace lualine's placeholder before the first redraw, even when the refresh queue is throttled.
+      if vim.o.statusline ~= "%#lualine_transparent#" or vim.api.nvim_win_get_config(0).relative ~= "" then
+        return
+      end
+      require("lualine").refresh({ force = true, scope = "tabpage", place = { "statusline" } })
     end,
   })
 
