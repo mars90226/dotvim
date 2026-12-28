@@ -18,7 +18,7 @@ test_reader:
 	export HOME="$home" NVIM_APPNAME=nvim XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/share"; \
 	export XDG_STATE_HOME="$home/state" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home" NVIM_LOG_FILE="$home/nvim.log"; \
 	cd "$home/work"; \
-	for scenario in draft existing-draft tags note.md note.markdown dynamic symlink alias-note parent marker strict rust limited-draft limited-tags main; do \
+	for scenario in draft existing-draft tags note.md note.markdown dynamic symlink alias-note parent marker strict rust limited-draft limited-tags main default-vault; do \
 	  mode=reader; if [ "$scenario" = main ]; then mode=main; fi; \
 	  VIM_MODE="$mode" READER_CASE="$scenario" timeout -k 2 20 nvim --headless -n -i NONE -u "$XDG_CONFIG_HOME/nvim/spec/reader_init.lua" \
 	    -c 'lua local ok, err = pcall(dofile, vim.fn.stdpath("config") .. "/spec/reader_mode_check.lua"); if not ok then print(err); vim.cmd("cquit 1") end'; \

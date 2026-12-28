@@ -15,6 +15,11 @@ if vim.startswith(vim.env.READER_CASE, "limited-") then
 end
 local root = vim.fn.stdpath("state") .. "/" .. vim.env.READER_CASE
 local vault = root .. (scenario == "note.md" and "/projects[1]" or "/notes")
+local workspace_name = "test"
+if scenario == "default-vault" then
+  vault = vim.env.HOME .. "/notes"
+  workspace_name = "notes"
+end
 vim.fn.mkdir(vault .. "/sub", "p")
 vim.fn.mkdir(root .. "/projects1", "p")
 local path = vault
@@ -36,9 +41,17 @@ elseif scenario == "parent" or scenario == "strict" then
   vim.fn.mkdir(vault .. "/.obsidian", "p")
   path = vault .. "/sub"
 end
-package.loaded["secret.obsidian"] = {
-  workspaces = { { name = "test", path = path, strict = scenario == "strict" } },
-}
+if scenario == "default-vault" then
+  -- Keep local workspaces out of this test even when the checkout has a private config.
+  package.loaded["secret.obsidian"] = nil
+  package.preload["secret.obsidian"] = function()
+    error("no custom Obsidian workspaces")
+  end
+else
+  package.loaded["secret.obsidian"] = {
+    workspaces = { { name = "test", path = path, strict = scenario == "strict" } },
+  }
+end
 
 local function edit(file)
   vim.cmd.edit(vim.fn.fnameescape(file))
@@ -123,7 +136,7 @@ elseif scenario ~= "draft" and scenario ~= "tags" then
     assert(not loaded("obsidian.nvim"), "strict workspace included a sibling")
     edit(vault .. "/sub/new.md")
   end
-  assert(vim.b.obsidian_buffer and Obsidian.workspace.name == "test", "missing vault attachment")
+  assert(vim.b.obsidian_buffer and Obsidian.workspace.name == workspace_name, "missing vault attachment")
   if scenario == "note.md" then
     local opts = Obsidian.opts
     assert(opts.notes_subdir == "pages", "unexpected Obsidian notes directory")
