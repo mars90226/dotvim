@@ -1,30 +1,29 @@
 local choose = require("vimrc.choose")
+local utils = require("vimrc.utils")
+
+-- lazy.nvim deduplicates specs by table identity. Each parent needs its own dependency.
+local function codesettings()
+  return {
+    "mrjones2014/codesettings.nvim",
+    version = "^1",
+    cmd = "Codesettings",
+    opts = {
+      config_file_paths = { ".vscode/settings.json", "codesettings.json", "lspsettings.json", ".neoconf.json" },
+      loader_extensions = require("vimrc.plugins.codesettings").loader_extensions(),
+      merge_lists = "replace",
+      lua_ls_integration = false,
+    },
+  }
+end
 
 local lsp = {
   -- Language Server Protocol
   {
     "neovim/nvim-lspconfig",
+    cond = not utils.is_reader_mode(),
     event = { "BufReadPre", "BufNewFile" },
     dependencies = {
-      {
-        "mason-org/mason.nvim",
-        version = false, -- Use latest (2.0+) version
-        cmd = {
-          "Mason",
-          "MasonUpdate",
-          "MasonInstall",
-          "MasonUninstall",
-          "MasonUninstallAll",
-          "MasonLog",
-        },
-        config = function()
-          require("mason").setup({
-            ui = {
-              border = "single",
-            },
-          })
-        end,
-      },
+      "mason-org/mason.nvim",
       {
         "mason-org/mason-lspconfig.nvim",
         version = false, -- Use latest (2.0+) version
@@ -38,23 +37,33 @@ local lsp = {
       -- TODO: mason-lspconfig.nvim has `ensure_installed` now, and we only use
       -- mason-tool-installer.nvim to install LSPs. So we can remove this plugin.
       "WhoIsSethDaniel/mason-tool-installer.nvim",
-      {
-        "mrjones2014/codesettings.nvim",
-        version = "^1",
-        cmd = "Codesettings",
-        opts = {
-          config_file_paths = { ".vscode/settings.json", "codesettings.json", "lspsettings.json", ".neoconf.json" },
-          loader_extensions = require("vimrc.plugins.codesettings").loader_extensions(),
-          merge_lists = "replace",
-          lua_ls_integration = false,
-        },
-      },
+      codesettings(),
     },
     config = function()
       local lsp_configs = require("vimrc.lsp")
 
       -- Setup lsp servers
       lsp_configs.setup({})
+    end,
+  },
+
+  {
+    "mason-org/mason.nvim",
+    version = false, -- Use latest (2.0+) version
+    cmd = {
+      "Mason",
+      "MasonUpdate",
+      "MasonInstall",
+      "MasonUninstall",
+      "MasonUninstallAll",
+      "MasonLog",
+    },
+    config = function()
+      require("mason").setup({
+        ui = {
+          border = "single",
+        },
+      })
     end,
   },
 
@@ -278,11 +287,17 @@ local lsp = {
     cond = choose.is_enabled_plugin("rustaceanvim"),
     version = "^9", -- Recommended
     ft = { "rust" },
+    dependencies = { "mason-org/mason.nvim", codesettings() },
     config = function()
       -- NOTE: rustaceanvim use ftplugin to load config.
       -- The lazy.nvim will add rustaceanvim's path to 'runtimepath', and load config function afterward.
       -- So this config function is loaded before rustaceanvim's ftplugin.
-      local server = require("vimrc.lsp").calculate_server_opts("rustaceanvim", {})
+      local lsp = require("vimrc.lsp")
+      if utils.is_reader_mode() then
+        -- Reader skips lspconfig's wildcard registration. Rustaceanvim merges this client config at start.
+        vim.lsp.config("rust-analyzer", lsp.servers["*"])
+      end
+      local server = lsp.calculate_server_opts("rustaceanvim", {})
       local overrides = server.settings
       server.settings = function(root, defaults)
         local ok, settings = pcall(require("vimrc.plugins.codesettings").rust_settings, root, defaults, overrides)

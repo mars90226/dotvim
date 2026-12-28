@@ -4,6 +4,9 @@ package.loaded["vimrc.choose"] = {
   end,
 }
 package.loaded["vimrc.utils"] = {
+  is_reader_mode = function()
+    return false
+  end,
   is_light_vim_mode = function()
     return false
   end,

@@ -139,48 +139,19 @@ local utility = {
     "obsidian-nvim/obsidian.nvim",
     version = "*", -- recommended, use latest release instead of latest commit
     lazy = true,
-    ft = { "markdown" },
-    -- Replace the above line with this if you only want to load obsidian.nvim for markdown files in your vault:
-    -- event = {
-    --   -- If you want to use the home shortcut '~' here you need to call 'vim.fn.expand'.
-    --   -- E.g. "BufReadPre " .. vim.fn.expand "~" .. "/my-vault/*.md"
-    --   -- refer to `:h file-pattern` for more examples
-    --   "BufReadPre path/to/my-vault/*.md",
-    --   "BufNewFile path/to/my-vault/*.md",
-    -- },
-    dependencies = {
-      -- Required.
-      "nvim-lua/plenary.nvim",
-    },
-    ---@module 'obsidian'
-    ---@type obsidian.config.ClientOpts
-    opts = {
-      -- TODO: Add secret vaults
-      -- TODO: Do not show error if vault not found
-      workspaces = {
-        {
-          name = "notes",
-          path = "~/notes",
-        },
-      },
-      notes_subdir = "pages",
-      daily_notes = {
-        folder = "journals",
-        template = "pages/templates/daily.md",
-      },
-      legacy_commands = false, -- Suppress warning about legacy commands
-    },
+    ft = not utils.is_reader_mode() and { "markdown" } or nil,
+    init = function()
+      if utils.is_reader_mode() then
+        require("vimrc.plugins.obsidian").pre_setup()
+      end
+    end,
+    dependencies = { "nvim-lua/plenary.nvim" },
     cmd = { "Obsidian" },
     keys = {
       { "<Space>b<Space>", [[:Obsidian<Space>]], desc = "Obsidian" },
     },
-    config = function(_, opts)
-      local has_secret_obsidian, secret_obsidian = pcall(require, "secret.obsidian")
-      if has_secret_obsidian then
-        opts.workspaces = utils.table_concat(opts.workspaces, secret_obsidian.workspaces)
-      end
-      vim.opt.conceallevel = 2 -- conceal all text by default
-      require("obsidian").setup(opts)
+    config = function()
+      require("vimrc.plugins.obsidian").setup()
     end,
   },
 
