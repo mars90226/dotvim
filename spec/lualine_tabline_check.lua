@@ -12,6 +12,8 @@ end
 local refresh
 package.loaded.lualine = {
   setup = function(config)
+    assert(config.tabline.lualine_a[1].tabs_color.active == "lualine_a_normal")
+    assert(config.tabline.lualine_z[1].windows_color.active == "lualine_a_normal")
     refresh = config.options.refresh
   end,
 }
