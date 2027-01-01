@@ -38,10 +38,12 @@ local function server(name, buffers)
     end,
   }
 end
+local get_clients = vim.lsp.get_clients
 vim.lsp.get_clients = function()
   return { server("idle", {}), server("first", { [1] = "lua" }), server("sparse", { [42] = "lua" }) }
 end
 require("vimrc.lsp").setup_commands()
 vim.cmd.LspStopIdleServers()
+vim.lsp.get_clients = get_clients
 assert(vim.deep_equal(stopped, { "idle" }), vim.inspect(stopped))
 print("LSP idle server check passed")
