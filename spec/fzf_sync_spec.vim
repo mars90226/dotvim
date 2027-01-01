@@ -93,8 +93,15 @@ local repo = vim.fn.tempname()
 vim.fn.mkdir(repo, "p")
 vim.fn.writefile({ "one", "two", "three", "four" }, repo .. "/sample")
 vim.api.nvim_set_current_dir(repo)
-vim.env.GIT_DIR, vim.env.GIT_WORK_TREE, vim.env.GIT_INDEX_FILE, vim.env.GIT_COMMON_DIR = nil, nil, nil, nil
+-- Simulate a caller with an object store outside the temporary repository.
+local external_objects = vim.fn.tempname()
+vim.env.GIT_OBJECT_DIRECTORY = external_objects
 vim.env.GIT_CONFIG_GLOBAL, vim.env.GIT_CONFIG_NOSYSTEM = "/dev/null", "1"
+local overrides = vim.system({ "git", "rev-parse", "--local-env-vars" }, { text = true }):wait()
+assert(overrides.code == 0, overrides.stderr)
+for name in overrides.stdout:gmatch("%S+") do
+  vim.env[name] = nil
+end
 for _, args in ipairs({
   { "init", "-q" },
   { "add", "sample" },
@@ -103,6 +110,7 @@ for _, args in ipairs({
   local result = vim.system(vim.list_extend({ "git" }, args)):wait()
   assert(result.code == 0, result.stderr)
 end
+assert(not vim.uv.fs_stat(external_objects), "Git wrote to the caller's object store")
 EOF
 catch
   echomsg v:exception
