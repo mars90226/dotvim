@@ -99,11 +99,13 @@ vim.fn.writefile({
   "foo",
   "foo",
   "foo",
-  "end c",
   "crlf\r",
+  "end c",
 }, temp .. "/" .. generated_impl)
 write("replaced", "old file")
 write("relocated", "moved file")
+-- Keep Git from normalizing the mixed line endings before the preview sees them.
+write(".git/info/attributes", vim.fs.basename(generated_impl) .. " -text")
 git("add", "--", ".")
 git("commit", "-qm", "before")
 for _, path in ipairs({
