@@ -571,11 +571,12 @@ end
 lsp.setup_servers = function()
   vim.lsp.config("*", lsp.servers["*"] or {})
 
-  for server, _ in pairs(lsp.get_servers()) do
-    -- Mason installs tools separately from filetype-based LSP activation.
+  local servers = vim.tbl_keys(lsp.get_servers())
+  for _, server in ipairs(servers) do
     lsp.setup_server(server, {})
-    vim.lsp.enable(server)
   end
+  -- Each enable can replay FileType across all loaded buffers after VimEnter.
+  vim.lsp.enable(servers)
 end
 
 local function get_mason_packages(registry, refresh_index)

@@ -362,4 +362,28 @@ if vim.fn.isdirectory(plugin_dir) == 1 then
 else
   print("codesettings plugin integration skipped: plugin is not installed")
 end
-print("codesettings root, initialization, callback and schema checks passed")
+
+-- Enabling a server can replay FileType for all already loaded buffers.
+local function fixture()
+  return { filetypes = { "activation_test" }, cmd = function() end }
+end
+lsp.servers = {
+  ["*"] = lsp.servers["*"],
+  first_fixture = fixture(),
+  second_fixture = fixture(),
+  disabled_fixture = { condition = false },
+}
+local starts = {}
+vim.lsp.start = function(config)
+  starts[config.name] = (starts[config.name] or 0) + 1
+end
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "activation_test",
+  once = true,
+  callback = lsp.setup_servers,
+})
+vim.cmd.enew()
+vim.cmd.setfiletype("activation_test")
+assert(not vim.lsp.is_enabled("disabled_fixture"))
+assert(vim.deep_equal(starts, { first_fixture = 1, second_fixture = 1 }), vim.inspect(starts))
+print("codesettings root, initialization, callback, schema and LSP activation checks passed")
