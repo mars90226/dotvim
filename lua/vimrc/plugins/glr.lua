@@ -93,14 +93,19 @@ local function watch(ctx, id)
           watching[key] = nil
           return warn(rows)
         end
+        local running = 0
         for _, row in ipairs(rows) do
           local run = pending[row.id]
           if run then
             update(row, run)
+            if pending[row.id] and row.status == "running" then
+              running = running + 1
+            end
           end
         end
         if next(pending) then
-          vim.defer_fn(poll, 2000)
+          -- Keep checking promptly until every tracked prompt has been acknowledged.
+          vim.defer_fn(poll, running == vim.tbl_count(pending) and 5000 or 2000)
         else
           watching[key] = nil
         end

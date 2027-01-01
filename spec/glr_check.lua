@@ -137,14 +137,15 @@ local function submitted(agent, turn, first, last)
   end
 end
 
--- Drive glr's two-second watcher at the state transitions under test. Keep real
+-- Drive glr's watcher at the state transitions under test. Keep real
 -- timers for terminal delivery and real asynchronous glr list processes.
-local scheduled = {}
+local scheduled, next_delay = {}, nil
 local draft_callbacks
 local defer_fn = vim.defer_fn
 vim.defer_fn = function(callback, delay)
   if debug.getinfo(callback, "S").source:match("/vimrc/plugins/glr%.lua$") then
-    if delay == 2000 then
+    if delay == 2000 or delay == 5000 then
+      next_delay = delay
       table.insert(scheduled, callback)
       return
     elseif draft_callbacks then
@@ -180,7 +181,19 @@ for _, terminal in pairs(sessions.attached()) do
   vim.api.nvim_win_set_cursor(terminal.win, { 8, 0 })
 end
 local cx = submitted("codex", 0, base, head)
+-- One acknowledgement is still outstanding, then both agents are running.
+assert(next_delay == 2000)
+poll()
+assert(vim.wait(3500, function()
+  return #scheduled == 1
+end))
+assert(next_delay == 2000)
 local cl = submitted("claude", 0, base, head)
+poll()
+assert(vim.wait(3500, function()
+  return #scheduled == 1
+end))
+assert(next_delay == 5000)
 select_item("Rerun")
 assert(#rows() == 2)
 cx()
@@ -191,6 +204,7 @@ assert(
   end),
   vim.inspect(notices)
 )
+assert(next_delay == 5000)
 assert(vim.api.nvim_get_current_win() == win)
 select_item("Note: Codex")
 local comment = require("gitlab.actions.comment")
