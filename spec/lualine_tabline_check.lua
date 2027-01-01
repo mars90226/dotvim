@@ -1,5 +1,9 @@
 vim.opt.rtp:prepend(vim.fn.getcwd())
 vim.o.columns = 80
+local check = require("vimrc.check")
+check.is_resource_limited = function()
+  return false
+end
 local lualine = require("vimrc.plugins.lualine")
 local tabline = lualine.default_option.tabline
 
@@ -22,7 +26,7 @@ package.loaded.lualine = {
   end,
 }
 lualine.setup()
-assert(refresh.refresh_time == 16)
+assert(refresh.refresh_time == 16 and refresh.statusline == 100 and refresh.tabline == 100)
 for _, events in ipairs({ { "FocusLost", "FocusGained" }, { "VimSuspend", "VimResume" } }) do
   vim.api.nvim_exec_autocmds(events[1], { group = "lualine_settings" })
   assert(refresh.refresh_time == 1000 and refresh.statusline == 60000)
@@ -54,7 +58,7 @@ vim.api.nvim_exec_autocmds("BufWinEnter", { group = "lualine_settings" })
 assert(#refreshes == 2)
 
 -- Resource-limited hosts use a slower event queue even while focused.
-require("vimrc.check").is_resource_limited = function()
+check.is_resource_limited = function()
   return true
 end
 package.loaded["vimrc.plugins.lualine"] = nil
