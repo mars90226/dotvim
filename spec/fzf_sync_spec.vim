@@ -13,7 +13,9 @@ function! s:runner(opts) abort
     throw 'launch failed'
   endif
   if get(a:opts, 'async', 0)
-    call timer_start(20, function('s:finish', [a:opts, a:opts.code]))
+    " Keep one selection pending beyond the first wait() interval.
+    let delay = a:opts.code == 0 ? 20 : 0
+    call timer_start(delay, function('s:finish', [a:opts, a:opts.code]))
   else
     call s:finish(a:opts, a:opts.code, 0)
   endif
@@ -53,7 +55,7 @@ function! s:terminal_runner(opts) abort
   enew
   call nvim_open_term(bufnr(), {})
   setfiletype fzf
-  call timer_start(20, function('s:finish', [a:opts, 130]))
+  call timer_start(0, function('s:finish', [a:opts, 130]))
   return []
 endfunction
 
@@ -127,7 +129,7 @@ for g:fzf_test_code in [0, 130]
   let s:expected = g:fzf_test_code == 0 ? '前路 徑!後' : '前!後'
   for s:mode in ['i', ':']
     call nvim_buf_set_lines(s:panel, 0, -1, v:false, ['pending'])
-    call timer_start(1, function('s:refresh'))
+    call timer_start(0, function('s:refresh'))
     let s:end = s:mode == 'i' ? "\<Esc>" : "\<F6>\<C-C>"
     call feedkeys(s:mode . "前後\<Left>\<C-G>\<C-F>!" . s:end, 'xt')
     call assert_equal(['updated'], getbufline(s:panel, 1))
@@ -162,7 +164,7 @@ end
 local source = vim.api.nvim_get_current_buf()
 local other = vim.api.nvim_create_buf(false, true)
 vim.g.fzf_test_selection = "selected"
-vim.defer_fn(function() vim.api.nvim_set_current_buf(other) end, 2)
+vim.schedule(function() vim.api.nvim_set_current_buf(other) end)
 vim.fn.feedkeys(vim.keycode("i<C-G><C-F><Esc>"), "xt")
 vim.fn.assert_equal(other, vim.api.nvim_get_current_buf())
 vim.fn.assert_equal("", vim.api.nvim_get_current_line())
@@ -173,7 +175,7 @@ vim.fn.assert_equal("", vim.api.nvim_get_current_line())
 local original_win = vim.api.nvim_get_current_win()
 vim.cmd.split()
 local split = vim.api.nvim_get_current_win()
-vim.defer_fn(function() vim.api.nvim_set_current_win(original_win) end, 2)
+vim.schedule(function() vim.api.nvim_set_current_win(original_win) end)
 vim.fn.feedkeys(vim.keycode("i<C-G><C-F><Esc>"), "xt")
 vim.fn.assert_equal(original_win, vim.api.nvim_get_current_win())
 vim.fn.assert_equal(source, vim.api.nvim_get_current_buf())

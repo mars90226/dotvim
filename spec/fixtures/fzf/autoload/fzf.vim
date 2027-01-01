@@ -19,6 +19,6 @@ endfunction
 
 function! fzf#run(opts) abort
   let g:fzf_test_options = get(a:opts, 'options', [])
-  call timer_start(10, function('s:complete', [a:opts]))
+  call timer_start(0, function('s:complete', [a:opts]))
   return []
 endfunction
