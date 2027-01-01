@@ -170,6 +170,11 @@ end
 
 function gv.show_review_base()
   vim.b.gv_review_base_indicators = custom_indicators
+  if custom_indicators then
+    -- The graph cannot be annotated. Only an explicit jump needs the base for its warning.
+    vim.api.nvim_buf_clear_namespace(0, namespace, 0, -1)
+    return
+  end
   refresh_review_base(custom_indicators)
 end
 

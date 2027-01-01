@@ -374,9 +374,22 @@ open_gv(linked, [[ --patch -S '--output-indicator-new=*' -- --output-indicator-f
 assert_gv_label(misleading_base)
 
 for _, indicator in ipairs({ "context", "new" }) do
-  open_gv(linked, " --patch --output-indicator-" .. indicator .. "=*")
+  local review_base_module = require("vimrc.review_base")
+  local resolve, lookups = review_base_module.resolve, 0
+  review_base_module.resolve = function(...)
+    lookups = lookups + 1
+    return resolve(...)
+  end
+  local args = " --patch --output-indicator-" .. indicator .. "=*"
+  local buf = open_gv(linked, args)
+  vim.api.nvim_buf_set_extmark(buf, gv_ns, 0, 0, { virt_text = { { "old label" } } })
+  assert(open_gv(linked, args) == buf, "Expected GV to reuse the custom indicator buffer")
+  assert(#gv_marks() == 0, "GV must clear stale labels before an explicit jump")
+  assert(lookups == 0, "Unannotatable GV buffers must not query the review base")
   assert(vim.fn.search("\\V| * " .. patch_text, "nw") > 0, "GV fixture must show the custom indicator lookalike")
   assert_no_jump(linked_git("rev-parse", "--short", misleading_base))
+  review_base_module.resolve = resolve
+  assert(lookups == 1, "An explicit jump must still resolve the base for the warning")
   assert(#gv_marks() == 0, "GV must avoid guessing when diff output indicators are customized")
 end
 open_gv(linked, " --patch --word-diff=porcelain")
