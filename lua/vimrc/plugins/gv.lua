@@ -128,6 +128,8 @@ local function refresh_review_base(indicators)
 
   -- Recognize the default header and a custom header that keeps the subject but omits the author.
   local suffixes = { " " .. base.summary, " " .. base.subject }
+  -- matches_hash requires at least four hex digits, even in an old graph.
+  local prefix = base.hash:sub(1, 4)
   local column, parents, remaining = 1, 1, 0
   for row, line in buffer_lines(buf) do
     if remaining > 0 then
@@ -146,7 +148,7 @@ local function refresh_review_base(indicators)
         for count in ranges:gmatch("[+-]%d+(,?%d*)") do
           remaining = remaining + (tonumber(count:sub(2)) or 1)
         end
-      else
+      elseif line:find(prefix, 1, true) then
         local decorations, hash = header_decorations(line, base.hash, suffixes)
         if decorations and review_base.matches_hash(base, hash, git_dir) then
           if not has_review_base_ref(decorations) then

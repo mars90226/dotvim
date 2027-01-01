@@ -477,4 +477,9 @@ assert_stale_graph(flog_ns)
 vim.api.nvim_set_current_win(gv_win)
 assert_stale_graph(gv_ns)
 
+-- A longer, unambiguous abbreviation with the same four-digit prefix is still the wrong commit.
+open_gv(stale, " --abbrev=12")
+assert(vim.fn.search(old:sub(1, 12), "nw") > 0, "Expected the other commit with the same prefix")
+assert_stale_graph(gv_ns)
+
 print("PASS: Review mappings, Flog and GV review base labels, DiffviewReview range and Sidekick prompts")
