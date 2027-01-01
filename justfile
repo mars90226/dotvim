@@ -4,7 +4,11 @@ update_plugins:
 	git commit -m 'chore(lazy.nvim): update plugins'
 
 [parallel]
-test: _test_core _test_fzf _test_review _test_provider _test_glr test_reader
+test: _test_core_and_diffview _test_git_and_fzf _test_provider _test_glr test_reader
+
+# Stagger preview processes and Git fixtures without serializing the full suite.
+_test_core_and_diffview: _test_core _test_diffview
+_test_git_and_fzf: _test_git_review_base _test_fzf
 
 [parallel]
 test_reader: (_reader_cases "draft existing-draft tags note.md note.markdown dynamic symlink alias-note") \
@@ -56,8 +60,12 @@ _test_fzf:
 	  XDG_STATE_HOME="$fzf_home/state" XDG_CACHE_HOME="$fzf_home/cache" XDG_RUNTIME_DIR="$fzf_home" \
 	  timeout -k 2 25 nvim --headless -u NONE -i NONE -n -l spec/fzf_preview_check.lua
 
-_test_review:
+_test_review: _test_git_review_base _test_diffview
+
+_test_git_review_base:
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-git-review-base.XXXXXX)" timeout -k 2 10 nvim -u NONE -i NONE -n --headless -l spec/git_review_base_check.lua
+
+_test_diffview:
 	@diffview_test_home="$(mktemp -d /tmp/nvim-diffview-other.XXXXXX)" && \
 	  XDG_STATE_HOME="$diffview_test_home/state" XDG_CACHE_HOME="$diffview_test_home/cache" \
 	  timeout -k 2 15 nvim --headless -u NONE -i NONE -n -l spec/diffview_other_check.lua
