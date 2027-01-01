@@ -46,10 +46,12 @@ local cases = {
   { keys = ":STALE<F8>", text = "SELECT", pos = 7, telescope_cancel = true },
 }
 local stage = 1
+local pressed = 0
 local opens = 0
 local prior_opens = 0
 local initial_lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
 vim.keymap.set("c", "<F8>", function()
+  pressed = pressed + 1
   return palette.open_from_cmdline("telescope")
 end, { expr = true })
 vim.api.nvim_create_user_command("Telescope", function()
@@ -57,14 +59,15 @@ vim.api.nvim_create_user_command("Telescope", function()
   vim.cmd("enew")
   vim.bo.filetype = "TelescopePrompt"
   local prompt = vim.api.nvim_get_current_buf()
-  vim.defer_fn(function()
+  vim.schedule(function()
     vim.api.nvim_buf_delete(prompt, { force = true })
-    vim.defer_fn(function()
+    vim.schedule(function()
       palette.custom_command_handlers.cmdline("SELECT")
-    end, 20)
-  end, 20)
+    end)
+  end)
 end, { nargs = "*" })
 vim.keymap.set("c", "<F6>", function()
+  pressed = pressed + 1
   return palette.open_from_cmdline("fzf")
 end, { expr = true })
 vim.api.nvim_create_user_command("CommandPalette", function()
@@ -83,10 +86,10 @@ vim.api.nvim_create_user_command("CommandPalette", function()
     palette.custom_command_handlers.cmdline("SELECT")
   end
 end, {})
-vim.fn.timer_start(10, function()
+local function check_cmdline()
   local text = vim.fn.getcmdline()
   local expected = cases[stage]
-  if expected and text == expected.text then
+  if expected and pressed == stage and text == expected.text then
     if
       vim.fn.getcmdpos() ~= expected.pos
       or vim.fn.getcmdtype() ~= (expected.type or ":")
@@ -100,21 +103,19 @@ vim.fn.timer_start(10, function()
     prior_opens = opens
     stage = stage + 1
     vim.schedule(function()
-      vim.api.nvim_input("<C-C>")
-      vim.defer_fn(function()
-        vim.api.nvim_input("<Esc>")
-      end, 5)
-      vim.defer_fn(function()
-        if cases[stage] then
-          vim.api.nvim_input(cases[stage].keys)
-        else
-          print("command palette: escaping, idempotence, registration update, cmdline text/cursor passed")
-          vim.cmd("qa!")
-        end
-      end, 20)
+      if cases[stage] then
+        -- The expression register returns to Insert mode after the first Escape.
+        vim.api.nvim_input("<Esc><Esc>" .. cases[stage].keys)
+      else
+        print("command palette: escaping, idempotence, registration update, cmdline text/cursor passed")
+        vim.cmd("qa!")
+      end
     end)
   end
-end, { ["repeat"] = -1 })
+end
+vim.api.nvim_create_autocmd({ "CmdlineEnter", "CmdlineChanged" }, {
+  callback = vim.schedule_wrap(check_cmdline),
+})
 vim.defer_fn(function()
   print(
     "command palette test timed out: "
