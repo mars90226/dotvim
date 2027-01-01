@@ -81,7 +81,8 @@ local requests = 0
 require("gitlab.client").send_request = function(endpoint, method, _, success, failure)
   assert(method == "GET")
   requests = requests + 1
-  local base, head = git("rev-parse", "refs/worktree/review-base"), git("rev-parse", "HEAD")
+  local base, head = git("rev-parse", "refs/worktree/review-base", "HEAD"):match("^(%x+)\n(%x+)$")
+  assert(base and head, "Expected review-base and HEAD from git rev-parse")
   if endpoint == gitlab.state.dependencies.info.endpoint then
     local info = vim.deepcopy(gitlab.state.INFO)
     if mismatch == "identity" then
