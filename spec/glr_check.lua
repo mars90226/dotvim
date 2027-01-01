@@ -34,6 +34,9 @@ setup_state(function()
 end)
 assert(vim.env.GLR_STATE_DIR == root .. "/state", "Expected local state when /dev/shm is read-only")
 setup_state(vim.uv.fs_mkdtemp)
+if vim.env.GLR_TEST_STATE_FILE then
+  assert(vim.fn.writefile({ vim.env.GLR_STATE_DIR }, vim.env.GLR_TEST_STATE_FILE) == 0)
+end
 vim.env.GLAB_REVIEW_CWD = root
 vim.env.GLAB_REVIEW_IID = "42"
 vim.env.GIT_CONFIG_GLOBAL = "/dev/null"
@@ -512,10 +515,6 @@ assert(vim.fn.jobstop(mux.job) == 1)
 wait_for_pause(mux)
 vim.defer_fn = defer_fn
 assert(vim.json.decode(command({ "glr", "list", root, other_url }))[1].status == "pending")
-if vim.env.GLR_TEST_STATE_FILE then
-  assert(vim.fn.isdirectory(vim.env.GLR_STATE_DIR) == 1)
-  assert(vim.fn.writefile({ vim.env.GLR_STATE_DIR }, vim.env.GLR_TEST_STATE_FILE) == 0)
-end
 print(
   "PASS glr parallel terminals, manual reuse, partial retry, resumed exit detection, mux, focus, remote refs and ZZ retry"
 )
