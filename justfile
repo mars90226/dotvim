@@ -14,7 +14,11 @@ _reader_cases $scenarios:
 	@set -eu; home="$(mktemp -d /tmp/nvim-reader.XXXXXX)"; \
 	plugins="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy"; \
 	test -d "$plugins/lazy.nvim" || { echo "Missing installed plugins in $plugins" >&2; exit 1; }; \
-	mkdir -p "$home/.vim" "$home/config" "$home/share/nvim" "$home/work"; \
+	mkdir -p "$home/.vim" "$home/config" "$home/share/nvim" "$home/work" "$home/bin"; \
+	printf '%s\n' '#!/bin/sh' 'echo "$READER_CASE ${0##*/}" >> "$HOME/downloads"' 'exit 1' > "$home/bin/curl"; \
+	chmod +x "$home/bin/curl"; \
+	ln -s curl "$home/bin/wget"; \
+	export PATH="$home/bin:$PATH"; \
 	ln -s "$PWD" "$home/config/nvim"; \
 	ln -s "$PWD/package.json" "$PWD/snippets" "$PWD/vimrc" "$home/.vim/"; \
 	ln -s "$plugins" "$home/share/nvim/lazy"; \
@@ -26,7 +30,10 @@ _reader_cases $scenarios:
 	  mode=reader; if [ "$scenario" = main ]; then mode=main; fi; \
 	  VIM_MODE="$mode" READER_CASE="$scenario" timeout -k 2 20 nvim --headless -n -i NONE -u "$XDG_CONFIG_HOME/nvim/spec/reader_init.lua" \
 	    -c 'lua local ok, err = pcall(dofile, vim.fn.stdpath("config") .. "/spec/reader_mode_check.lua"); if not ok then print(err); vim.cmd("cquit 1") end'; \
-	done
+	done; \
+	if [ -s "$home/downloads" ]; then \
+	  echo "Unexpected reader downloads:" >&2; cat "$home/downloads" >&2; exit 1; \
+	fi
 
 _test_core:
 	@busted
