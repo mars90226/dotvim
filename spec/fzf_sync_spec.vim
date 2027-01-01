@@ -199,6 +199,17 @@ finally
   call setenv('TMUX', s:tmux)
 endtry
 
+" Reject unnamed buffers and failed Git probes before opening a picker.
+enew!
+for s:path in ['', tempname()]
+  if !empty(s:path)
+    execute 'file ' . fnameescape(s:path)
+  endif
+  unlet! g:fzf_test_options
+  call assert_equal('', vimrc#fzf#git#commits_in_commandline(1, []))
+  call assert_false(exists('g:fzf_test_options'), 'Unexpected commit picker for ' . s:path)
+endfor
+
 " Commit pickers reserve Ctrl-S for sorting.
 let g:fzf_action = {'ctrl-s': 'split', 'ctrl-x': 'split', 'ctrl-v': 'vsplit'}
 let g:fzf_test_code = 0
