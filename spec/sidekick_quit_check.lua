@@ -162,7 +162,10 @@ vim.wait = function(timeout, condition, interval)
   assert(wait(1000, function()
     return vim.fn.jobwait({ fast.job }, 0)[1] ~= -1 and vim.api.nvim_buf_get_lines(busy.buf, 1, 2, false)[1] == "BUSY"
   end, interval))
-  assert(not condition(), "Busy agent exited before the timeout")
+  -- Removing the finished job must leave the busy job pending on subsequent polls.
+  for poll = 1, 2 do
+    assert(not condition(), "Busy agent reported as exited on poll " .. poll)
+  end
   return false, -1
 end
 vim.cmd("QuitWithAttachedAgents")
