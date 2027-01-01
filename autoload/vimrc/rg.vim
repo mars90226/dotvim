@@ -42,6 +42,10 @@ function! vimrc#rg#current_type_option() abort
     endif
   endfor
 
+  if empty(&filetype)
+    return ''
+  endif
+
   let rg_type_list = map(systemlist('rg --type-list'), { _, line -> split(line, ':')[0] })
   let rg_type_index = index(rg_type_list, &filetype)
   if rg_type_index >= 0

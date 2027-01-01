@@ -87,6 +87,30 @@ source autoload/vimrc/fzf/mru.vim
 source autoload/vimrc/fzf/git.vim
 source autoload/vimrc/fzf/chinese.vim
 source autoload/vimrc/rg.vim
+
+" Only an unknown filename with a nonempty filetype needs rg --type-list.
+let s:bin = tempname()
+call mkdir(s:bin)
+call writefile(['#!/bin/sh', 'echo "$@" >> "$0.log"', 'echo "rust: *.rs"'], s:bin . '/rg')
+call setfperm(s:bin . '/rg', 'rwx------')
+let s:path = $PATH
+try
+  let $PATH = s:bin . ':' . $PATH
+  enew
+  setlocal filetype=
+  call assert_equal('', vimrc#rg#current_type_option())
+  file example.lua
+  call assert_equal('-tlua', vimrc#rg#current_type_option())
+  call assert_false(filereadable(s:bin . '/rg.log'))
+  file example.unknown
+  setlocal filetype=rust
+  call assert_equal('-trust', vimrc#rg#current_type_option())
+  call assert_equal(['--type-list'], readfile(s:bin . '/rg.log'))
+finally
+  let $PATH = s:path
+  bwipeout!
+endtry
+
 " The buffer-local commit picker resolves the Git root and runs git show with the current path.
 " Use a small history even when the suite runs from an exported source tree.
 try
