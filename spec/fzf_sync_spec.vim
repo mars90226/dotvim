@@ -1,5 +1,5 @@
 " Run with: nvim --headless -u NONE -i NONE -S spec/fzf_sync_spec.vim
-set runtimepath^=.
+lua vim.opt.rtp:prepend(vim.fn.getcwd())
 
 function! s:finish(opts, code, timer) abort
   call a:opts.exit(a:code)
@@ -74,7 +74,7 @@ call assert_equal([], s:results)
 bwipeout!
 
 " Exercise all value-returning helpers against an asynchronous fzf API.
-set runtimepath^=spec/fixtures/fzf
+lua vim.opt.rtp:prepend(vim.fn.getcwd() .. "/spec/fixtures/fzf")
 let g:misc_fzf_action = {}
 let g:fzf_action = {}
 let g:fzf_tmux_layout = {'tmux': '90%,80%'}
@@ -87,6 +87,37 @@ source autoload/vimrc/fzf/mru.vim
 source autoload/vimrc/fzf/git.vim
 source autoload/vimrc/fzf/chinese.vim
 source autoload/vimrc/rg.vim
+" The buffer-local commit picker resolves the Git root and runs git show with the current path.
+" Use a small history even when the suite runs from an exported source tree.
+try
+  lua << EOF
+local repo = vim.fn.tempname()
+vim.fn.mkdir(repo, "p")
+vim.fn.writefile({ "one", "two", "three", "four" }, repo .. "/sample")
+vim.api.nvim_set_current_dir(repo)
+-- Simulate a caller with an object store outside the temporary repository.
+local external_objects = vim.fn.tempname()
+vim.env.GIT_OBJECT_DIRECTORY = external_objects
+vim.env.GIT_CONFIG_GLOBAL, vim.env.GIT_CONFIG_NOSYSTEM = "/dev/null", "1"
+local overrides = vim.system({ "git", "rev-parse", "--local-env-vars" }, { text = true }):wait()
+assert(overrides.code == 0, overrides.stderr)
+for name in overrides.stdout:gmatch("%S+") do
+  vim.env[name] = nil
+end
+for _, args in ipairs({
+  { "init", "-q" },
+  { "add", "sample" },
+  { "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "maintenance.auto=false", "commit", "-qm", "fixture" },
+}) do
+  local result = vim.system(vim.list_extend({ "git" }, args)):wait()
+  assert(result.code == 0, result.stderr)
+end
+assert(not vim.uv.fs_stat(external_objects), "Git wrote to the caller's object store")
+EOF
+catch
+  echomsg v:exception
+  cquit
+endtry
 let s:helpers = [
       \ ['vimrc#fzf#files_in_commandline', [], 'path with spaces', 'path with spaces'],
       \ ['vimrc#fzf#shell_outputs_in_commandline', ['printf chosen'], 'chosen', 'chosen'],
@@ -217,7 +248,7 @@ let g:fzf_action = {'ctrl-s': 'split', 'ctrl-x': 'split', 'ctrl-v': 'vsplit'}
 let g:fzf_test_code = 0
 let g:fzf_test_accept_key = 'ctrl-y'
 let g:fzf_test_selection = 'abcdef12 subject'
-edit justfile
+edit sample
 for s:buffer_local in [0, 1]
   let s:trace = tempname()
   let s:old_trace = getenv('GIT_TRACE')
