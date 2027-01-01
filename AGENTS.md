@@ -24,7 +24,10 @@
 ## Verification
 
 - Run `just test` for changes to shared Lua utilities covered by `spec/`.
-  It invokes Busted; inspect the specs before claiming coverage of other behavior.
+  It includes Busted and all reader scenarios. Use `just test_reader` for a
+  focused check. For both on the same revision, run `just test` once or
+  `just test_reader test` to run reader checks first without repeating them.
+  Inspect the specs before claiming coverage of other behavior.
 - For Lua changes, run `stylua --check <changed-lua-files>` and an appropriate
   syntax/load check. Report unavailable tools or dependencies explicitly.
 - A headless startup check does not prove lazy-loaded plugins ran. Exercise the
