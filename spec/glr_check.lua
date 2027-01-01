@@ -43,6 +43,12 @@ for _, agent in ipairs({ "codex", "claude" }) do
     vim.split(
       [=[#!/usr/bin/env python3
 import os, sys, tty
+# Publish only complete snapshots, including an empty draft after Ctrl-U.
+def publish(path, data):
+    with open(path+".tmp","wb") as f:
+        f.write(data)
+    os.replace(path+".tmp",path)
+
 tty.setraw(0)
 os.write(1,b"\x1b[?2004h"+b"ready\r\n"*8)
 for i in range(10):
@@ -51,10 +57,8 @@ for i in range(10):
         data+=os.read(0,8192)
         if data.endswith(b"\x15"): # Simulate clearing the current draft with Ctrl-U.
             data=b""
-        with open(sys.argv[0]+str(i)+".input","wb") as f:
-            f.write(data)
-    with open(sys.argv[0]+str(i),"wb") as f:
-        f.write(data.replace(b"\x1b[200~",b"").replace(b"\x1b[201~",b"").replace(b"\r",b"\n"))
+        publish(sys.argv[0]+str(i)+".input",data)
+    publish(sys.argv[0]+str(i),data.replace(b"\x1b[200~",b"").replace(b"\x1b[201~",b"").replace(b"\r",b"\n"))
 ]=],
       "\n"
     ),
@@ -115,15 +119,23 @@ end
 local function rows()
   return vim.json.decode(command({ "glr", "list", root, url }))
 end
-local function submitted(agent, turn, first, last)
+-- The raw PTY does not echo writes, so file updates need their own short poll interval.
+local function submitted(agent, turn, first, last, marker)
   local path = root .. "/" .. agent .. turn
   assert(
     vim.wait(8000, function()
       return vim.fn.filereadable(path) == 1
-    end),
+    end, 1),
     vim.inspect(notices)
   )
   local msg = table.concat(vim.fn.readfile(path), "\n")
+  if marker then
+    -- The submission file can still be pending when glv has already sent Enter.
+    -- Check the recorded byte order even if the PTY combined both writes.
+    local input = table.concat(vim.fn.readfile(path .. ".input", "b"), "\n")
+    assert(input:match("^[^\r]*" .. marker .. "\r$"), "Unexpected Enter before manual submission")
+    msg = assert(msg:match("^(.*)" .. marker .. "$"), "Missing manual submission marker")
+  end
   local id = assert(msg:match("^%[glr:(%x+)%]"), msg)
   assert(msg:find(first .. ".." .. last, 1, true) and not msg:find("/review", 1, true), msg)
   assert(msg:find(require("vimrc.plugins.sidekick").prompts.review_unique_instructions, 1, true), msg)
@@ -317,7 +329,7 @@ local draft_path = root .. "/codex1.input"
 vim.api.nvim_chan_send(attached.codex.job, "unsent draft")
 assert(vim.wait(1000, function()
   return vim.fn.getfsize(draft_path) == #"unsent draft"
-end))
+end, 1))
 assert_draft(attached.codex, root .. "/codex1", "unsent draft", function()
   select_item("Rerun")
   assert(#rows() == 4, vim.inspect(notices))
@@ -325,7 +337,7 @@ end)
 vim.api.nvim_chan_send(attached.codex.job, "\021")
 assert(vim.wait(1000, function()
   return vim.fn.getfsize(draft_path) == 0
-end))
+end, 1))
 local function manual(agent, turn)
   local terminal = attached[agent]
   local path = root .. "/" .. agent .. turn
@@ -335,16 +347,17 @@ local function manual(agent, turn)
   assert(
     vim.wait(1000, function()
       return vim.fn.getfsize(path .. ".input") > 0
-    end),
+    end, 1),
     vim.inspect(notices)
   )
   assert(vim.fn.filereadable(path) == 0)
   for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(terminal.buf, "n")) do
     assert(mapping.lhs ~= "glv")
   end
-  vim.api.nvim_chan_send(terminal.job, "\r")
+  local marker = "\029"
+  vim.api.nvim_chan_send(terminal.job, marker .. "\r")
   vim.api.nvim_set_current_win(win)
-  return submitted(agent, turn, head, new)
+  return submitted(agent, turn, head, new, marker)
 end
 manual("codex", 1)()
 local finish_claude = manual("claude", 1)
@@ -424,7 +437,7 @@ vim.api.nvim_chan_send(mux.job, "draft")
 local input = root .. "/claude3.input"
 assert(vim.wait(1000, function()
   return vim.fn.getfsize(input) == #"draft"
-end))
+end, 1))
 assert_draft(mux, root .. "/claude3", "draft", function()
   select_item("Review in " .. mux.id)
 end)
