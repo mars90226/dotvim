@@ -85,7 +85,7 @@ source autoload/vimrc/fzf/mru.vim
 source autoload/vimrc/fzf/git.vim
 source autoload/vimrc/fzf/chinese.vim
 source autoload/vimrc/rg.vim
-" The commit picker checks both the repository root and the current file at HEAD.
+" The buffer-local commit picker resolves the Git root and runs git show with the current path.
 " Use a small history even when the suite runs from an exported source tree.
 try
   lua << EOF
