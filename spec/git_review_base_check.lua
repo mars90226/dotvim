@@ -312,11 +312,11 @@ local misleading_base = linked_git("rev-parse", "HEAD")
 linked_git("update-ref", review_base, misleading_base)
 -- Include a patch line identical to the undecorated base header.
 local patch_text = linked_git("show", "-s", "--date=short", "--format=%cd %h %s (%an)", misleading_base)
--- Span a read boundary before the lookalike header.
-vim.fn.writefile(vim.fn["repeat"]({ "padding" }, 600), linked .. "/README", "a")
+-- Mix a deletion and additions across a read boundary before the lookalike header.
+vim.fn.writefile(vim.fn["repeat"]({ "padding" }, 600), linked .. "/README")
 vim.fn.writefile({ patch_text, " " .. patch_text, "", "* " .. patch_text }, linked .. "/README", "a")
 linked_git("commit", "-qam", "patch containing the base date and SHA")
-vim.fn.writefile({ "edit next to the quoted graph row" }, linked .. "/README", "a")
+vim.fn.writefile({ "edit next to the quoted graph row" }, linked .. "/README", "ab")
 linked_git("commit", "-qam", "leave the quoted row in diff context")
 
 local function jump_with_read_limits()
@@ -340,6 +340,7 @@ end
 -- Keep the header-like context in the same hunk as the padding across the read boundary.
 open_gv(linked, " --patch -U700")
 assert(assert_gv_label(misleading_base):find("label-like subject", 1, true), "GV must label the commit header")
+assert(vim.fn.search("\\V-updated", "nw") > 0, "Expected a deleted line in the patch")
 local found = jump_with_read_limits()
 assert(found == gv_marks()[1][2] + 1 and found > 512)
 vim.api.nvim_win_set_cursor(0, { 1, 0 })

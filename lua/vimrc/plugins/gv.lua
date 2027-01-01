@@ -67,11 +67,17 @@ local function has_review_base_ref(decorations)
 end
 
 local function hunk_line_cost(line, column, parents)
-  if line:sub(column, column) == "\\" then
+  local marker = line:byte(column)
+  if marker == string.byte("\\") then
     return 0 -- Git's no-newline note does not consume a line from either file.
   end
-  if parents == 1 and #line == column - 1 then
-    return 2 -- diff.suppressBlankEmpty omits the prefix for a blank context line.
+  if parents == 1 then
+    if marker == string.byte(" ") or #line == column - 1 then
+      return 2 -- diff.suppressBlankEmpty can omit the space on a blank context line.
+    elseif marker == string.byte("+") or marker == string.byte("-") then
+      return 1
+    end
+    return
   end
   local prefix = line:sub(column, column + parents - 1)
   if #prefix ~= parents or not prefix:match("^[ +%-]+$") then
