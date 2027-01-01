@@ -37,6 +37,20 @@ local function git(...)
   assert(result.code == 0, result.stderr)
 end
 
+local function commit(...)
+  git(
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "maintenance.auto=false",
+    "commit",
+    "--no-gpg-sign",
+    ...
+  )
+end
+
 local function write(path, content)
   local filename = temp .. "/" .. path
   vim.fn.mkdir(vim.fs.dirname(filename), "p")
@@ -54,9 +68,7 @@ local generated_present = generated_root .. "include/live/net/widget+.h"
 local generated_nested = generated_root .. "include/build/sub/net/widget+.h"
 local generated_hidden = generated_root .. "include/.cache/net/widget+.h"
 git("init", "-q")
-git("config", "user.name", "Test")
-git("config", "user.email", "test@example.invalid")
-git("config", "commit.gpgsign", "false")
+
 for _, path in ipairs({
   source,
   test,
@@ -104,7 +116,7 @@ vim.fn.writefile({
 write("replaced", "old file")
 write("relocated", "moved file")
 git("add", "--", ".")
-git("commit", "-qm", "before")
+commit("-qm", "before")
 for _, path in ipairs({
   source,
   test,
@@ -126,7 +138,7 @@ write("relocated/main", "moved file")
 write("relocated/other", "unrelated sibling")
 git("add", "--", "replaced/child", "relocated")
 vim.fn.writefile({ "same", "new" }, temp .. "/" .. generated_impl)
-git("commit", "-qam", "after")
+commit("-qam", "after")
 vim.cmd.cd(temp)
 vim.cmd.DiffviewOpen({ args = { "HEAD~1..HEAD", "--selected-file=" .. temp .. "/" .. source } })
 
