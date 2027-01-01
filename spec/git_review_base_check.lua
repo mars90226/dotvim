@@ -30,6 +30,8 @@ git("init", "-q")
 git("config", "user.name", "Test")
 git("config", "user.email", "test@example.invalid")
 git("config", "commit.gpgsign", "false")
+-- The short-lived history fixture needs no maintenance after each commit.
+git("config", "maintenance.auto", "false")
 vim.fn.writefile({ "sample" }, repo .. "/README")
 git("add", "README")
 git("commit", "-qm", "base")
