@@ -117,14 +117,17 @@ end
 
 local function wait_ready(...)
   local sessions = { ... }
-  assert(vim.wait(1000, function()
-    for _, session in ipairs(sessions) do
+  local pending
+  local ready = vim.wait(1000, function()
+    pending = {}
+    for index, session in ipairs(sessions) do
       if vim.api.nvim_buf_get_lines(session.buf, 0, 1, false)[1] ~= "READY" then
-        return false
+        pending[#pending + 1] = ("session %d (job %d)"):format(index, session.job)
       end
     end
-    return true
-  end))
+    return #pending == 0
+  end)
+  assert(ready, "Missing READY from " .. table.concat(pending, ", "))
 end
 
 local single = hidden_terminal("read -r line", "codex")
