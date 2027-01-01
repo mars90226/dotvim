@@ -52,3 +52,16 @@ vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true, {
 vim.wo.statusline = vim.go.statusline
 vim.api.nvim_exec_autocmds("BufWinEnter", { group = "lualine_settings" })
 assert(#refreshes == 2)
+
+-- Resource-limited hosts use a slower event queue even while focused.
+require("vimrc.check").is_resource_limited = function()
+  return true
+end
+package.loaded["vimrc.plugins.lualine"] = nil
+local limited = require("vimrc.plugins.lualine")
+limited.setup()
+assert(refresh.refresh_time == 50 and refresh.statusline == 1000 and refresh.tabline == 10000)
+vim.api.nvim_exec_autocmds("FocusLost", { group = "lualine_settings" })
+assert(refresh.refresh_time == 1000 and refresh.statusline == 60000)
+vim.api.nvim_exec_autocmds("FocusGained", { group = "lualine_settings" })
+assert(refresh.refresh_time == 50 and refresh.statusline == 1000 and refresh.tabline == 10000)
