@@ -112,16 +112,29 @@ local function hidden_terminal(command, name)
   local job = vim.fn.jobstart({ "/bin/sh", "-c", "printf 'READY\n'; " .. command }, { term = true })
   assert(job > 0)
   vim.api.nvim_set_current_buf(editor)
-  assert(vim.wait(1000, function()
-    return vim.api.nvim_buf_get_lines(terminal, 0, 1, false)[1] == "READY"
-  end))
   return { backend = "terminal", job = job, buf = terminal, tool = { name = name } }
+end
+
+local function wait_ready(...)
+  local sessions = { ... }
+  local pending
+  local ready = vim.wait(1000, function()
+    pending = {}
+    for index, session in ipairs(sessions) do
+      if vim.api.nvim_buf_get_lines(session.buf, 0, 1, false)[1] ~= "READY" then
+        pending[#pending + 1] = ("session %d (job %d)"):format(index, session.job)
+      end
+    end
+    return #pending == 0
+  end)
+  assert(ready, "Missing READY from " .. table.concat(pending, ", "))
 end
 
 local single = hidden_terminal("read -r line", "codex")
 local confirm = hidden_terminal("read -r line; read -r line", "claude")
-attached = { first = single, second = confirm }
 local detached = hidden_terminal("read -r line")
+wait_ready(single, confirm, detached)
+attached = { first = single, second = confirm }
 vim.bo.modified = true
 vim.cmd("QuitWithAttachedAgents")
 assert(quit_calls == 0 and #notices == 1 and notices[1].message:find("Save modified buffers", 1, true))
@@ -151,6 +164,7 @@ assert(vim.fn.jobwait({ detached.job }, 1000)[1] ~= -1)
 
 local busy = hidden_terminal("read -r line; read -r line; printf 'BUSY\n'; read -r line", "claude")
 local fast = hidden_terminal("read -r line", "claude")
+wait_ready(busy, fast)
 attached = { busy = busy, fast = fast }
 local initial_notice = #notices + 1
 local wait = vim.wait
@@ -182,6 +196,7 @@ assert(vim.fn.jobwait({ busy.job }, 1000)[1] ~= -1)
 
 local original = hidden_terminal("read -r line", "codex")
 local newcomer = hidden_terminal("read -r line", "claude")
+wait_ready(original, newcomer)
 attached = { original = original }
 vim.api.nvim_chan_send = function(job, bytes)
   assert(job == original.job, "Sent Ctrl+D to a newly attached agent")
