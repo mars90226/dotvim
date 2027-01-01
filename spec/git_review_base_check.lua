@@ -44,7 +44,8 @@ assert(vim.fn.isdirectory(repo .. "/.git/objects") == 1, "Missing private Git ob
 vim.fn.writefile({ "sample" }, repo .. "/README")
 git("add", "README")
 git("commit", "-qm", "base")
-vim.fn.writefile({ "updated" }, repo .. "/README")
+-- Keep Git's no-newline note between the deletion and the first addition in the later GV patch.
+vim.fn.writefile({ "updated" }, repo .. "/README", "b")
 git("commit", "-qam", "head")
 local head = git("rev-parse", "HEAD")
 local calls = repo .. "/.git/rbmr-test-calls"
