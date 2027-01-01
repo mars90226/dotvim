@@ -375,7 +375,11 @@ for _, indicator in ipairs({ "context", "new" }) do
     lookups = lookups + 1
     return resolve(...)
   end
-  open_gv(linked, " --patch --output-indicator-" .. indicator .. "=*")
+  local args = " --patch --output-indicator-" .. indicator .. "=*"
+  local buf = open_gv(linked, args)
+  vim.api.nvim_buf_set_extmark(buf, gv_ns, 0, 0, { virt_text = { { "old label" } } })
+  assert(open_gv(linked, args) == buf, "Expected GV to reuse the custom indicator buffer")
+  assert(#gv_marks() == 0, "GV must clear stale labels before an explicit jump")
   assert(lookups == 0, "Unannotatable GV buffers must not query the review base")
   assert(vim.fn.search("\\V| * " .. patch_text, "nw") > 0, "GV fixture must show the custom indicator lookalike")
   assert_no_jump(linked_git("rev-parse", "--short", misleading_base))
