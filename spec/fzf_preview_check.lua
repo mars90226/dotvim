@@ -136,7 +136,8 @@ local function git_preview(query, markers, ...)
   for _, excluded in ipairs({ ... }) do
     assert(not visible(excluded), "unexpected " .. excluded .. " in Git preview for " .. query)
   end
-  api.nvim_chan_send(vim.b.terminal_job_id, "\027")
+  -- Ctrl-C cancels immediately. A lone Esc makes fzf wait for a possible key sequence.
+  api.nvim_chan_send(vim.b.terminal_job_id, "\003")
   assert(vim.wait(2000, function()
     return api.nvim_get_current_buf() == origin
   end))
