@@ -27,3 +27,23 @@ for _, winid in ipairs(source_wins) do
   assert(vim.wo[winid].signcolumn == "yes", "LSP attach missed a window showing its buffer")
 end
 print("LSP signcolumn window scope check passed")
+
+-- Buffer handles need not start at 1 or be contiguous.
+local stopped = {}
+local function server(name, buffers)
+  return {
+    attached_buffers = buffers,
+    stop = function()
+      table.insert(stopped, name)
+    end,
+  }
+end
+local get_clients = vim.lsp.get_clients
+vim.lsp.get_clients = function()
+  return { server("idle", {}), server("first", { [1] = "lua" }), server("sparse", { [42] = "lua" }) }
+end
+require("vimrc.lsp").setup_commands()
+vim.cmd.LspStopIdleServers()
+vim.lsp.get_clients = get_clients
+assert(vim.deep_equal(stopped, { "idle" }), vim.inspect(stopped))
+print("LSP idle server check passed")

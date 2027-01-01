@@ -845,7 +845,7 @@ lsp.setup_commands = function()
 
   vim.api.nvim_create_user_command("LspStopIdleServers", function()
     for _, client in ipairs(vim.lsp.get_clients()) do
-      if #client.attached_buffers == 0 then
+      if not next(client.attached_buffers) then
         client:stop()
       end
     end
