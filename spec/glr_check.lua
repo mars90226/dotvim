@@ -14,7 +14,33 @@ end
 vim.o.columns = 240
 local root = vim.fn.tempname()
 vim.fn.mkdir(root, "p")
-vim.env.GLR_STATE_DIR = root .. "/state"
+-- Only the disposable SQLite database needs fast journal syncs. Keep the
+-- executable PTY recorders in the regular temp directory (shm can be noexec).
+local function setup_state(mkdtemp)
+  local state_dir = mkdtemp("/dev/shm/nvim-glr-XXXXXX")
+  if state_dir then
+    vim.api.nvim_create_autocmd("VimLeavePre", {
+      once = true,
+      callback = function()
+        vim.fn.delete(state_dir, "rf")
+      end,
+    })
+  end
+  vim.env.GLR_STATE_DIR = state_dir or root .. "/state"
+  return state_dir
+end
+
+setup_state(function()
+  return nil, "EROFS"
+end)
+assert(vim.env.GLR_STATE_DIR == root .. "/state", "Expected local state when /dev/shm is read-only")
+local created_dir = setup_state(vim.uv.fs_mkdtemp)
+if created_dir then
+  assert(vim.env.GLR_STATE_DIR == created_dir, "Expected GLR to use the directory created in /dev/shm")
+end
+if vim.env.GLR_TEST_STATE_FILE then
+  assert(vim.fn.writefile({ vim.env.GLR_STATE_DIR }, vim.env.GLR_TEST_STATE_FILE) == 0)
+end
 vim.env.GLAB_REVIEW_CWD = root
 vim.env.GLAB_REVIEW_IID = "42"
 vim.env.GIT_CONFIG_GLOBAL = "/dev/null"
