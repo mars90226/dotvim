@@ -206,7 +206,19 @@ let g:fzf_test_accept_key = 'ctrl-y'
 let g:fzf_test_selection = 'abcdef12 subject'
 edit justfile
 for s:buffer_local in [0, 1]
-  call assert_equal('abcdef12', vimrc#fzf#git#commits_in_commandline(s:buffer_local, []))
+  let s:trace = tempname()
+  let s:old_trace = getenv('GIT_TRACE')
+  try
+    let $GIT_TRACE = s:trace
+    call assert_equal('abcdef12', vimrc#fzf#git#commits_in_commandline(s:buffer_local, []))
+  finally
+    call setenv('GIT_TRACE', s:old_trace)
+  endtry
+  let s:probes = filter(readfile(s:trace), { _, line -> line =~# 'git show ' })
+  call assert_equal(s:buffer_local, len(s:probes))
+  if s:buffer_local
+    call assert_match('--no-patch --format=', get(s:probes, 0, ''))
+  endif
   call assert_true(index(g:fzf_test_options, '--bind=ctrl-s:toggle-sort') >= 0)
   let s:expect = filter(copy(g:fzf_test_options), { _, option -> option =~# '^--expect=' })
   call assert_equal(1, len(s:expect))
