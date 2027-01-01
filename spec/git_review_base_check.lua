@@ -303,12 +303,11 @@ assert(#gv_marks() == 0, "GV must not duplicate a native review base decoration"
 assert(vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]:find("worktree/review-base", 1, true))
 
 git("config", "--add", "log.excludeDecoration", review_base)
-linked_git("commit", "-qm", "(worktree/review-base) label-like subject", "--allow-empty")
 local guard_text = " --output-indicator-new=*"
 local guard_path = "--output-indicator-fixture"
 vim.fn.writefile({ guard_text }, linked .. "/" .. guard_path)
 linked_git("add", "--", guard_path)
-linked_git("commit", "--amend", "--no-edit")
+linked_git("commit", "-qm", "(worktree/review-base) label-like subject")
 local misleading_base = linked_git("rev-parse", "HEAD")
 linked_git("update-ref", review_base, misleading_base)
 -- Include a patch line identical to the undecorated base header.
@@ -391,9 +390,23 @@ vim.cmd("Flog -patch")
 assert_flog_label(misleading_base)
 assert(vim.fn.search("\\V+" .. patch_text, "nw") > 0, "Flog fixture must show the misleading patch line")
 
+-- Extend the detached worktree's HEAD in one Git process. Only the first
+-- commit needs an explicit parent. Keep the imported pack to avoid unpacking it.
+local history = {}
 for i = 1, 15 do
-  linked_git("commit", "--allow-empty", "-qm", "center " .. i)
+  local subject = "center " .. i .. "\n"
+  history[i] = ("commit HEAD\ncommitter Test <test@example.invalid> now\ndata %d\n%s%s\n"):format(
+    #subject,
+    subject,
+    i == 1 and "from HEAD^0\n" or ""
+  )
 end
+local import_cmd = { "git", "-c", "fastimport.unpackLimit=1", "fast-import", "--quiet", "--date-format=now", "--done" }
+local imported = system(import_cmd, {
+  cwd = linked,
+  stdin = table.concat(history) .. "done\n",
+}):wait()
+assert(imported.code == 0, imported.stderr)
 local middle = linked_git("rev-parse", "HEAD~7")
 linked_git("update-ref", review_base, middle)
 open_gv(linked)
