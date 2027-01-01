@@ -137,14 +137,15 @@ local function submitted(agent, turn, first, last)
   end
 end
 
--- Drive glr's two-second watcher at the state transitions under test. Keep real
+-- Drive glr's watcher at the state transitions under test. Keep real
 -- timers for terminal delivery and real asynchronous glr list processes.
-local scheduled = {}
+local scheduled, next_delay = {}, nil
 local draft_callbacks
 local defer_fn = vim.defer_fn
 vim.defer_fn = function(callback, delay)
   if debug.getinfo(callback, "S").source:match("/vimrc/plugins/glr%.lua$") then
-    if delay == 2000 then
+    if delay == 2000 or delay == 5000 then
+      next_delay = delay
       table.insert(scheduled, callback)
       return
     elseif draft_callbacks then
@@ -161,6 +162,17 @@ local function poll()
   for _, callback in ipairs(batch) do
     callback()
   end
+end
+
+local function poll_and_expect_delay(expected)
+  poll()
+  assert(
+    vim.wait(3500, function()
+      return #scheduled == 1
+    end),
+    vim.inspect(notices)
+  )
+  assert(next_delay == expected, ("expected %d ms, got %d ms"):format(expected, next_delay))
 end
 
 local win = vim.api.nvim_get_current_win()
@@ -180,7 +192,11 @@ for _, terminal in pairs(sessions.attached()) do
   vim.api.nvim_win_set_cursor(terminal.win, { 8, 0 })
 end
 local cx = submitted("codex", 0, base, head)
+-- One acknowledgement is still outstanding, then both agents are running.
+assert(next_delay == 2000)
+poll_and_expect_delay(2000)
 local cl = submitted("claude", 0, base, head)
+poll_and_expect_delay(5000)
 select_item("Rerun")
 assert(#rows() == 2)
 cx()
@@ -191,6 +207,7 @@ assert(
   end),
   vim.inspect(notices)
 )
+assert(next_delay == 5000)
 assert(vim.api.nvim_get_current_win() == win)
 select_item("Note: Codex")
 local comment = require("gitlab.actions.comment")
@@ -331,9 +348,11 @@ local function manual(agent, turn)
 end
 manual("codex", 1)()
 local finish_claude = manual("claude", 1)
--- Partial retry keeps Claude in the next batch.
+-- Claude is running. A partial retry adds a pending Codex prompt to the same watcher.
+poll_and_expect_delay(5000)
 select_item("Rerun")
 assert(#rows() == 5)
+poll_and_expect_delay(2000)
 manual("codex", 2)()
 finish_claude()
 select_item("Note: Claude")
