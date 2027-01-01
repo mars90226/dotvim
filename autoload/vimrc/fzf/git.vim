@@ -433,15 +433,13 @@ function! vimrc#fzf#git#commits_in_commandline(buffer_local, args) abort
   endif
 
   let source = 'git log '.get(g:, 'fzf_commits_log_options', '--color=always '.fzf#shellescape('--format=%C(auto)%h%d %s %C(green)%cr')).' --all'
-  let current = expand('%')
-  let managed = 0
-  if !empty(current)
-    call system('git show '.fzf#shellescape(current).' 2> '.(v:lua.require("vimrc.check").os_is('windows') ? 'nul' : '/dev/null'))
-    let managed = !v:shell_error
-  endif
-
   if a:buffer_local
-    if !managed
+    let current = expand('%')
+    if !empty(current)
+      " Only the exit status matters. Avoid capturing the commit message and patch.
+      call system('git show --no-patch --format= '.fzf#shellescape(current).' 2> '.(v:lua.require("vimrc.check").os_is('windows') ? 'nul' : '/dev/null'))
+    endif
+    if empty(current) || v:shell_error
       call vimrc#utility#warn('The current buffer is not in the working tree')
       return ''
     endif
