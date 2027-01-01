@@ -111,10 +111,13 @@ vim.fn.writefile({
   "foo",
   "foo",
   "foo",
+  "crlf\r",
   "end c",
 }, temp .. "/" .. generated_impl)
 write("replaced", "old file")
 write("relocated", "moved file")
+-- Keep Git from normalizing the mixed line endings before the preview sees them.
+write(".git/info/attributes", vim.fs.basename(generated_impl) .. " -text")
 git("add", "--", ".")
 commit("-qm", "before")
 for _, path in ipairs({
@@ -448,6 +451,7 @@ vim.api.nvim_set_current_win(view.panel.winid)
 local _, change_preview = grep_diff(generated_impl, "working", "a", 3, "-removed")
 assert(vim.tbl_contains(change_preview.content, " same"), "Missing unchanged context")
 assert(vim.tbl_contains(change_preview.content, "+new"))
+assert(vim.tbl_contains(change_preview.content, "-crlf"), "Preview must strip the trailing CR")
 assert(not vim.tbl_contains(change_preview.content, "-before"), "Preview leaked another file")
 vim.api.nvim_win_set_cursor(0, { 1, 0 })
 local _, no_match = capture_search("", ",ok")

@@ -207,7 +207,7 @@ local function parse_patch(patch, hits, source)
   end
 
   for raw in patch:gmatch("([^\n]+)") do
-    local line = raw:gsub("\r$", "")
+    local line = raw:byte(-1) == string.byte("\r") and raw:sub(1, -2) or raw
     if line:match("^diff ") then
       entry, old_row, new_row = nil, nil, nil
       lines = {}
