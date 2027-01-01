@@ -19,10 +19,12 @@ vim.env.GLAB_REVIEW_CWD = root
 vim.env.GLAB_REVIEW_IID = "42"
 vim.env.GIT_CONFIG_GLOBAL = "/dev/null"
 vim.env.GIT_CONFIG_NOSYSTEM = "1"
-local function command(cmd, data)
-  local out = vim.system(cmd, { cwd = root, text = true, stdin = data and vim.json.encode(data) }):wait()
+local function output(out)
   assert(out.code == 0, out.stderr)
   return vim.trim(out.stdout)
+end
+local function command(cmd, data)
+  return output(vim.system(cmd, { cwd = root, text = true, stdin = data and vim.json.encode(data) }):wait())
 end
 local function git(...)
   return command({ "git", ... })
@@ -116,8 +118,11 @@ local function select_item(prefix, inspect)
   vim.api.nvim_feedkeys("glr", "xt", false)
   assert(selected, prefix .. vim.inspect(notices))
 end
-local function rows()
-  return vim.json.decode(command({ "glr", "list", root, url }))
+local function list_job(mr)
+  return vim.system({ "glr", "list", root, mr }, { cwd = root, text = true })
+end
+local function rows(mr)
+  return vim.json.decode(output(list_job(mr or url):wait()))
 end
 -- The raw PTY does not echo writes, so file updates need their own short poll interval.
 local function submitted(agent, turn, first, last, marker)
@@ -464,12 +469,20 @@ assert(
     and prompts[1]:find(old.id:sub(1, 6), 1, true),
   vim.inspect(notices)
 )
-assert(rows()[1].status == "pending" and command({ "glr", "list", root, other_url }) == "[]")
+-- Read both MRs concurrently, finishing both reads before the next action.
+local function review_lists()
+  local original, other = list_job(url), list_job(other_url)
+  local first, second = original:wait(), other:wait()
+  return output(first), output(second)
+end
+local original, other = review_lists()
+assert(vim.json.decode(original)[1].status == "pending" and other == "[]")
 answer = 1
 select_item("Review in " .. mux.id)
 vim.fn.confirm = confirm
-assert(#prompts == 2 and rows()[1].status == "cancelled")
-local active = vim.json.decode(command({ "glr", "list", root, other_url }))[1]
+original, other = review_lists()
+assert(#prompts == 2 and vim.json.decode(original)[1].status == "cancelled")
+local active = vim.json.decode(other)[1]
 assert(active.status == "pending" and active.id ~= old.id)
 local labelled = false
 select_item("Review in " .. mux.id, function(items)
@@ -492,7 +505,7 @@ mux.manual_input = false
 assert(vim.fn.jobstop(mux.job) == 1)
 wait_for_pause(mux)
 vim.defer_fn = defer_fn
-assert(vim.json.decode(command({ "glr", "list", root, other_url }))[1].status == "pending")
+assert(rows(other_url)[1].status == "pending")
 print(
   "PASS glr parallel terminals, manual reuse, partial retry, resumed exit detection, mux, focus, remote refs and ZZ retry"
 )
