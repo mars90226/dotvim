@@ -19,6 +19,11 @@ _reader_cases $scenarios:
 	chmod +x "$home/bin/curl"; \
 	ln -s curl "$home/bin/wget"; \
 	export PATH="$home/bin:$PATH"; \
+	for tool in curl wget; do \
+	  if [ ! -x "$home/bin/$tool" ] || [ "$(command -v "$tool")" != "$home/bin/$tool" ]; then \
+	    echo "Cannot intercept $tool with $home/bin/$tool" >&2; exit 1; \
+	  fi; \
+	done; \
 	ln -s "$PWD" "$home/config/nvim"; \
 	ln -s "$PWD/package.json" "$PWD/snippets" "$PWD/vimrc" "$home/.vim/"; \
 	ln -s "$plugins" "$home/share/nvim/lazy"; \
