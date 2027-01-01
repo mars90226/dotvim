@@ -55,7 +55,7 @@ glab_review_update() {
   [[ "$PWD" == "$GLAB_REVIEW_CWD" && "$1" == https://example.invalid/test/-/merge_requests/42 && "$2" == upstream ]] || return 2
   read -r -p "Continue? " answer
   [[ "$answer" != n ]] || return 1
-  git -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m "updated-$answer" || return 1
+  git -c user.name=test -c user.email=test@example.invalid -c maintenance.auto=false commit -q --allow-empty -m "updated-$answer" || return 1
   [[ "$answer" != partial* ]] || return 1
   if [[ "$answer" == notices ]]; then
     echo 'Saved the previous MR branch tip in review-backup/mr-42-123.' >&2
@@ -75,7 +75,18 @@ local function git(...)
   return vim.trim(result.stdout)
 end
 git("init", "-q")
-git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "initial")
+git(
+  "-c",
+  "user.name=test",
+  "-c",
+  "user.email=test@example.invalid",
+  "-c",
+  "maintenance.auto=false",
+  "commit",
+  "--allow-empty",
+  "-qm",
+  "initial"
+)
 local mismatch, pending
 local requests = 0
 require("gitlab.client").send_request = function(endpoint, method, _, success, failure)
