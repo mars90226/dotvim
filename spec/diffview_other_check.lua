@@ -120,17 +120,13 @@ for _, path in ipairs({
 }) do
   write(path, "after")
 end
-git("rm", "-q", "--", "sample.c", deleted_header, generated_deleted)
-git("rm", "-q", "--", "replaced")
+git("rm", "-q", "--", "sample.c", deleted_header, generated_deleted, "replaced", "relocated")
 write("replaced/child", "nested file")
-git("add", "--", "replaced/child")
-git("rm", "-q", "--", "relocated")
 write("relocated/main", "moved file")
 write("relocated/other", "unrelated sibling")
-git("add", "--", "relocated")
+git("add", "--", "replaced/child", "relocated")
 vim.fn.writefile({ "same", "new" }, temp .. "/" .. generated_impl)
-git("add", "-u")
-git("commit", "-qm", "after")
+git("commit", "-qam", "after")
 vim.cmd.cd(temp)
 vim.cmd.DiffviewOpen({ args = { "HEAD~1..HEAD", "--selected-file=" .. temp .. "/" .. source } })
 
