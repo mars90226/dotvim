@@ -26,12 +26,21 @@ local function git(...)
   return vim.trim(result.stdout)
 end
 
+-- Simulate a caller that redirects git config outside the fixture.
+local external_config = vim.fn.tempname()
+vim.env.GIT_CONFIG = external_config
+-- A child process inherits repository overrides even with an explicit cwd.
+for name in git("rev-parse", "--local-env-vars"):gmatch("%S+") do
+  vim.env[name] = nil
+end
 git("init", "-q")
 git("config", "user.name", "Test")
 git("config", "user.email", "test@example.invalid")
 git("config", "commit.gpgsign", "false")
 -- The short-lived history fixture needs no maintenance after each commit.
 git("config", "maintenance.auto", "false")
+assert(not vim.uv.fs_stat(external_config), "Git wrote to the caller's configuration")
+assert(vim.fn.isdirectory(repo .. "/.git/objects") == 1, "Missing private Git object store")
 vim.fn.writefile({ "sample" }, repo .. "/README")
 git("add", "README")
 git("commit", "-qm", "base")
