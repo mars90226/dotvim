@@ -128,6 +128,8 @@ git("add", "--", "replaced/child", "relocated")
 vim.fn.writefile({ "same", "new" }, temp .. "/" .. generated_impl)
 git("commit", "-qam", "after")
 vim.cmd.cd(temp)
+-- Diffview checks one path per git grep in this small fixture.
+git("config", "--file", temp .. "/.git/config", "grep.threads", "1")
 vim.cmd.DiffviewOpen({ args = { "HEAD~1..HEAD", "--selected-file=" .. temp .. "/" .. source } })
 
 local lib = require("diffview.lib")
