@@ -174,7 +174,10 @@ local function assert_jump(row, commit, subject, check_center)
   elseif vim.fn.strdisplaywidth(prefix .. " " .. subject) > vim.v.echospace then
     assert(vim.startswith(message, prefix .. " ") and vim.endswith(message, "…"), message)
     local shown = message:sub(#prefix + 2):gsub("…$", "")
-    assert(#shown > 0 and vim.startswith(subject, shown), message)
+    local count = vim.fn.strchars(shown, true)
+    assert(count > 0 and shown == vim.fn.strcharpart(subject, 0, count, true), message)
+    local longer = vim.fn.strcharpart(subject, 0, count + 1, true)
+    assert(vim.fn.strdisplaywidth(prefix .. " " .. longer .. "…") > vim.v.echospace, message)
   else
     assert(message == prefix .. " " .. subject, message)
   end
@@ -232,7 +235,7 @@ for _, name in ipairs({ "review_from_base", "review_unique", "rebase_from_base" 
   pinned[name] = prompt
 end
 linked_git("update-ref", review_base, head)
-local long_subject = ("長標題"):rep(24)
+local long_subject = ("長標題e" .. vim.fn.nr2char(0x0301)):rep(24) -- Include a combining accent.
 linked_git("commit", "-qm", long_subject, "--allow-empty")
 local next_head = linked_git("rev-parse", "HEAD")
 for name, prompt in pairs(pinned) do

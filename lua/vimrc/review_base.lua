@@ -50,11 +50,22 @@ local function fit_text(text, width)
   if limit <= 0 then
     return ""
   end
-  local count = limit
-  while vim.fn.strdisplaywidth(vim.fn.strcharpart(text, 0, count, true)) > limit do
-    count = count - 1
+  local prefix = vim.fn.strcharpart(text, 0, limit, true)
+  if vim.fn.strdisplaywidth(prefix) <= limit then
+    return prefix .. "…"
   end
-  return vim.fn.strcharpart(text, 0, count, true) .. "…"
+
+  -- Wide characters can overflow the cell budget even after truncating by character count.
+  local low, high = 0, limit - 1
+  while low < high do
+    local mid = math.ceil((low + high) / 2)
+    if vim.fn.strdisplaywidth(vim.fn.strcharpart(text, 0, mid, true)) <= limit then
+      low = mid
+    else
+      high = mid - 1
+    end
+  end
+  return vim.fn.strcharpart(text, 0, low, true) .. "…"
 end
 
 local function echo_base(base)
