@@ -27,13 +27,17 @@ local function setup_state(mkdtemp)
     })
   end
   vim.env.GLR_STATE_DIR = state_dir or root .. "/state"
+  return state_dir
 end
 
 setup_state(function()
   return nil, "EROFS"
 end)
 assert(vim.env.GLR_STATE_DIR == root .. "/state", "Expected local state when /dev/shm is read-only")
-setup_state(vim.uv.fs_mkdtemp)
+local created_dir = setup_state(vim.uv.fs_mkdtemp)
+if created_dir then
+  assert(vim.env.GLR_STATE_DIR == created_dir, "Expected GLR to use the directory created in /dev/shm")
+end
 if vim.env.GLR_TEST_STATE_FILE then
   assert(vim.fn.writefile({ vim.env.GLR_STATE_DIR }, vim.env.GLR_TEST_STATE_FILE) == 0)
 end
