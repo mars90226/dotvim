@@ -120,7 +120,7 @@ local function rows()
   return vim.json.decode(command({ "glr", "list", root, url }))
 end
 -- The raw PTY does not echo writes, so file updates need their own short poll interval.
-local function submitted(agent, turn, first, last)
+local function submitted(agent, turn, first, last, marker)
   local path = root .. "/" .. agent .. turn
   assert(
     vim.wait(8000, function()
@@ -129,6 +129,13 @@ local function submitted(agent, turn, first, last)
     vim.inspect(notices)
   )
   local msg = table.concat(vim.fn.readfile(path), "\n")
+  if marker then
+    -- The submission file can still be pending when glv has already sent Enter.
+    -- Check the recorded byte order even if the PTY combined both writes.
+    local input = table.concat(vim.fn.readfile(path .. ".input", "b"), "\n")
+    assert(input:match("^[^\r]*" .. marker .. "\r$"), "Unexpected Enter before manual submission")
+    msg = assert(msg:match("^(.*)" .. marker .. "$"), "Missing manual submission marker")
+  end
   local id = assert(msg:match("^%[glr:(%x+)%]"), msg)
   assert(msg:find(first .. ".." .. last, 1, true) and not msg:find("/review", 1, true), msg)
   assert(msg:find(require("vimrc.plugins.sidekick").prompts.review_unique_instructions, 1, true), msg)
@@ -347,9 +354,10 @@ local function manual(agent, turn)
   for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(terminal.buf, "n")) do
     assert(mapping.lhs ~= "glv")
   end
-  vim.api.nvim_chan_send(terminal.job, "\r")
+  local marker = "\029"
+  vim.api.nvim_chan_send(terminal.job, marker .. "\r")
   vim.api.nvim_set_current_win(win)
-  return submitted(agent, turn, head, new)
+  return submitted(agent, turn, head, new, marker)
 end
 manual("codex", 1)()
 local finish_claude = manual("claude", 1)
