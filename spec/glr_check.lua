@@ -16,16 +16,24 @@ local root = vim.fn.tempname()
 vim.fn.mkdir(root, "p")
 -- Only the disposable SQLite database needs fast journal syncs. Keep the
 -- executable PTY recorders in the regular temp directory (shm can be noexec).
-local state_dir = vim.uv.fs_mkdtemp("/dev/shm/nvim-glr-XXXXXX")
-if state_dir then
-  vim.api.nvim_create_autocmd("VimLeavePre", {
-    once = true,
-    callback = function()
-      vim.fn.delete(state_dir, "rf")
-    end,
-  })
+local function setup_state(mkdtemp)
+  local state_dir = mkdtemp("/dev/shm/nvim-glr-XXXXXX")
+  if state_dir then
+    vim.api.nvim_create_autocmd("VimLeavePre", {
+      once = true,
+      callback = function()
+        vim.fn.delete(state_dir, "rf")
+      end,
+    })
+  end
+  vim.env.GLR_STATE_DIR = state_dir or root .. "/state"
 end
-vim.env.GLR_STATE_DIR = state_dir or root .. "/state"
+
+setup_state(function()
+  return nil, "EROFS"
+end)
+assert(vim.env.GLR_STATE_DIR == root .. "/state", "Expected local state when /dev/shm is read-only")
+setup_state(vim.uv.fs_mkdtemp)
 vim.env.GLAB_REVIEW_CWD = root
 vim.env.GLAB_REVIEW_IID = "42"
 vim.env.GIT_CONFIG_GLOBAL = "/dev/null"
@@ -504,6 +512,10 @@ assert(vim.fn.jobstop(mux.job) == 1)
 wait_for_pause(mux)
 vim.defer_fn = defer_fn
 assert(vim.json.decode(command({ "glr", "list", root, other_url }))[1].status == "pending")
+if vim.env.GLR_TEST_STATE_FILE then
+  assert(vim.fn.isdirectory(vim.env.GLR_STATE_DIR) == 1)
+  assert(vim.fn.writefile({ vim.env.GLR_STATE_DIR }, vim.env.GLR_TEST_STATE_FILE) == 0)
+end
 print(
   "PASS glr parallel terminals, manual reuse, partial retry, resumed exit detection, mux, focus, remote refs and ZZ retry"
 )

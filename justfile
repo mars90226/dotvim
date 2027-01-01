@@ -66,6 +66,9 @@ _test_provider:
 	@XDG_STATE_HOME="$(mktemp -d /tmp/nvim-provider.XXXXXX)" timeout 30 nvim -u NONE -i NONE -n --headless -l spec/python_provider_check.lua
 
 _test_glr:
-	@glr_home="$(mktemp -d /tmp/nvim-glr.XXXXXX)" && \
+	@set -eu; glr_home="$(mktemp -d /tmp/nvim-glr.XXXXXX)"; \
 	  XDG_STATE_HOME="$glr_home/state" XDG_CACHE_HOME="$glr_home/cache" XDG_RUNTIME_DIR="$glr_home" \
-	  timeout -k 2 25 nvim -u NONE -i NONE -n --headless -l spec/glr_check.lua
+	  GLR_TEST_STATE_FILE="$glr_home/state-path" \
+	  timeout -k 2 25 nvim -u NONE -i NONE -n --headless -l spec/glr_check.lua; \
+	  read -r state_dir < "$glr_home/state-path"; \
+	  if [ -e "$state_dir" ]; then echo "GLR state left behind: $state_dir" >&2; exit 1; fi
