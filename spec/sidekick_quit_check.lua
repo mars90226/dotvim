@@ -115,7 +115,7 @@ local function hidden_terminal(command, name)
   assert(vim.wait(1000, function()
     return vim.api.nvim_buf_get_lines(terminal, 0, 1, false)[1] == "READY"
   end))
-  return { backend = "terminal", job = job, tool = { name = name } }
+  return { backend = "terminal", job = job, buf = terminal, tool = { name = name } }
 end
 
 local single = hidden_terminal("read -r line", "codex")
@@ -149,13 +149,21 @@ assert(vim.fn.jobwait({ detached.job }, 0)[1] == -1, "Sent to a detached agent")
 vim.api.nvim_chan_send(detached.job, "\004")
 assert(vim.fn.jobwait({ detached.job }, 1000)[1] ~= -1)
 
-local busy = hidden_terminal("read -r line; read -r line; read -r line", "claude")
+local busy = hidden_terminal("read -r line; read -r line; printf 'BUSY\n'; read -r line", "claude")
 local fast = hidden_terminal("read -r line", "claude")
 attached = { busy = busy, fast = fast }
 local initial_notice = #notices + 1
 local wait = vim.wait
 vim.wait = function(timeout, condition, interval)
-  return wait(math.min(timeout, 200), condition, interval)
+  if timeout ~= 5000 then
+    return wait(timeout, condition, interval)
+  end
+  -- Keep real Ctrl+D delivery. Expire the final wait once only the busy job remains.
+  assert(wait(1000, function()
+    return vim.fn.jobwait({ fast.job }, 0)[1] ~= -1 and vim.api.nvim_buf_get_lines(busy.buf, 1, 2, false)[1] == "BUSY"
+  end, interval))
+  assert(not condition(), "Busy agent exited before the timeout")
+  return false, -1
 end
 vim.cmd("QuitWithAttachedAgents")
 vim.wait = wait
