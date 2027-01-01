@@ -164,6 +164,17 @@ local function poll()
   end
 end
 
+local function poll_and_expect_delay(expected)
+  poll()
+  assert(
+    vim.wait(3500, function()
+      return #scheduled == 1
+    end),
+    vim.inspect(notices)
+  )
+  assert(next_delay == expected, ("expected %d ms, got %d ms"):format(expected, next_delay))
+end
+
 local win = vim.api.nvim_get_current_win()
 select_item("New Codex + Claude")
 assert(#rows() == 2, vim.inspect(notices))
@@ -183,17 +194,9 @@ end
 local cx = submitted("codex", 0, base, head)
 -- One acknowledgement is still outstanding, then both agents are running.
 assert(next_delay == 2000)
-poll()
-assert(vim.wait(3500, function()
-  return #scheduled == 1
-end))
-assert(next_delay == 2000)
+poll_and_expect_delay(2000)
 local cl = submitted("claude", 0, base, head)
-poll()
-assert(vim.wait(3500, function()
-  return #scheduled == 1
-end))
-assert(next_delay == 5000)
+poll_and_expect_delay(5000)
 select_item("Rerun")
 assert(#rows() == 2)
 cx()
@@ -345,9 +348,11 @@ local function manual(agent, turn)
 end
 manual("codex", 1)()
 local finish_claude = manual("claude", 1)
--- Partial retry keeps Claude in the next batch.
+-- Claude is running. A partial retry adds a pending Codex prompt to the same watcher.
+poll_and_expect_delay(5000)
 select_item("Rerun")
 assert(#rows() == 5)
+poll_and_expect_delay(2000)
 manual("codex", 2)()
 finish_claude()
 select_item("Note: Claude")
